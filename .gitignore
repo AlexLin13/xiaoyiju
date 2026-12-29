@@ -1,0 +1,8 @@
+.venv/
+config.json
+原书/*
+书档/*
+成品/*
+!*/.gitkeep
+work/
+__pycache__/

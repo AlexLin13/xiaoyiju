@@ -1,0 +1,42 @@
+{
+  "provider": "claude-cli",
+  "exe": "",
+  "timeout_s": 600,
+  "slots": {
+    "heavy": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "fast": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "vision": null
+  },
+  "step_slots": {
+    "transcribe": null,
+    "audit": null,
+    "glossary": null,
+    "translate": null,
+    "review": null,
+    "notes": null,
+    "notes_review": null
+  },
+  "review": false,
+  "max_utilization": 0.85,
+  "allow_unknown_limits": false,
+  "allow_paid_api": false,
+  "max_cost_usd": null,
+  "max_total_tokens": null,
+  "api": {
+    "wire_format": "openai",
+    "base_url": "",
+    "api_key_env": "",
+    "usd_per_mtok_in": 0,
+    "usd_per_mtok_out": 0,
+    "max_output_tokens": 32000,
+    "max_tokens_per_image": 0
+  },
+  "limit": null,
+  "guide": false
+}
