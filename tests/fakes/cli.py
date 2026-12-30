@@ -20,7 +20,8 @@ if name == "agy" and argv[:2] == ["usage", "--json"]:
 if name == "agy" and argv[:2] == ["conversations", "clean"]:
     with open(home / "cleaned.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(argv[2:], ensure_ascii=False) + "\n")
-    sys.exit(0)
+    code = json.loads((home / "agy_clean.json").read_text(encoding="utf-8")) if (home / "agy_clean.json").exists() else 0
+    sys.exit(code)
 if argv[:2] == ["auth", "status"]:
     text, code = json.loads((home / "auth.json").read_text(encoding="utf-8"))
     print(text)

@@ -1,5 +1,5 @@
 """唯一的外部通道薄皮。call() 发一次无状态请求，返回 (数据, 回执)，不写任何业务文件。"""
-import base64, json, mimetypes, os, re, shutil, socket, subprocess, tempfile, time, urllib.error, urllib.request
+import base64, json, mimetypes, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -231,9 +231,12 @@ def agy_clean(exe, env, cwd, cids):
     if not cids:
         return
     try:
-        run_cli([exe, "conversations", "clean", "--yes", *cids], "", env, cwd, 20)
+        r = run_cli([exe, "conversations", "clean", "--yes", *cids], "", env, cwd, 20)
+        failed = r.returncode != 0
     except Exception:
-        pass
+        failed = True
+    if failed:
+        print("提醒：Antigravity 临时会话清理未成功，本地可能留有临时记录，可稍后用 agy conversations list 查看", file=sys.stderr)
 
 
 def agy_cli(cfg, slot, prompt, images, schema, rc):
@@ -272,8 +275,9 @@ def agy_cli(cfg, slot, prompt, images, schema, rc):
             res = next((e.get("result") or {} for e in reversed(events) if e.get("event") == "result" and isinstance(e.get("result"), dict)), {})
             usage = res.get("usage") or {}
             model = init.get("model") or slot.get("model") or "Antigravity 默认模型"
+            replied = bool(res) and (res.get("status") == "SUCCESS" or res.get("structured_output") is not None or bool((res.get("response") or "").strip()))
             rc.update(actual_model=model, input_tokens=usage.get("input_tokens") or 0, output_tokens=usage.get("output_tokens") or 0,
-                      overage=False, paid=False, **agy_usage(exe, env, cwd, model))
+                      overage=False, paid=False, replied=replied, **agy_usage(exe, env, cwd, model))
             denied = res.get("denied_actions") or []
             if r.returncode or res.get("status") != "SUCCESS" or denied:
                 raw_err = (str(res.get("error") or "") + " " + r.stderr.decode("utf-8", "replace")).lower()

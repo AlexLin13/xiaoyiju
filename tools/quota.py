@@ -41,7 +41,7 @@ def tells(row, provider=None):
     """这张回执说没说得出额度或计费的事。没有发到服务端的不算。"""
     p = row.get("provider")
     ok = p == provider if provider else p in PROVIDERS
-    return ok and p in PROVIDERS and bool(row.get("input_tokens") or row.get("paid") or row.get("overage") or any(u is not None for u, _ in windows(row).values()))
+    return ok and p in PROVIDERS and bool(row.get("input_tokens") or row.get("output_tokens") or row.get("replied") or row.get("paid") or row.get("overage") or any(u is not None for u, _ in windows(row).values()))
 
 
 def when(row):

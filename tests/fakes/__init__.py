@@ -55,11 +55,14 @@ def agy_usage_json(gem_5h=0.8, gem_7d=0.7, claude_5h=0.9, claude_7d=0.6, code=0)
     return json.dumps({"conversation_id": "", "status": "SUCCESS", "command": {"name": "usage", "data": {"groups": groups}}}), code
 
 
-def agy(out=None, model="gemini-4-hydrogen-low", cid="conv-fake-001", status="SUCCESS", code=0, response=None, denied=None, error=None, **play):
+def agy(out=None, model="gemini-4-hydrogen-low", cid="conv-fake-001", status="SUCCESS", code=0, response=None, denied=None, error=None, usage=True, **play):
     """一次假 agy stream-json 作答，字段照 1.6.5 实测形状。"""
     events = [{"event": "init", "conversation_id": cid, "init": {"model": model}}]
-    res = {"conversation_id": cid, "status": status, "response": json.dumps(out, ensure_ascii=False) if response is None and out is not None else (response or ""),
-           "usage": {"input_tokens": 120, "output_tokens": 15, "thinking_tokens": 8, "cache_read_tokens": 40, "total_tokens": 135}}
+    res = {"conversation_id": cid, "status": status, "response": json.dumps(out, ensure_ascii=False) if response is None and out is not None else (response or "")}
+    if usage is True:
+        res["usage"] = {"input_tokens": 120, "output_tokens": 15, "thinking_tokens": 8, "cache_read_tokens": 40, "total_tokens": 135}
+    elif isinstance(usage, dict):
+        res["usage"] = usage
     if out is not None:
         res["structured_output"] = out
     if denied is not None:
@@ -97,8 +100,8 @@ class Case(unittest.TestCase):
         api = {**cfg["api"], "api_key_env": "FAKE_HTTP_KEY", **over.pop("api", {})}
         return {**cfg, "provider": provider, "exe": "" if provider == "https-api" else self.exe(provider[:-4]), "timeout_s": 20, "api": api, **over}
 
-    def play(self, *plays, login=("Logged in using ChatGPT", 0), status=auth(), agy_login=(f"Signed in as {KEY}@example.test (Google OAuth).", 0), agy_usage=None):
-        for name, data in (("plays.json", plays), ("login.json", login), ("auth.json", status), ("agy_login.json", agy_login), ("agy_usage.json", agy_usage or agy_usage_json())):
+    def play(self, *plays, login=("Logged in using ChatGPT", 0), status=auth(), agy_login=(f"Signed in as {KEY}@example.test (Google OAuth).", 0), agy_usage=None, agy_clean=0):
+        for name, data in (("plays.json", plays), ("login.json", login), ("auth.json", status), ("agy_login.json", agy_login), ("agy_usage.json", agy_usage or agy_usage_json()), ("agy_clean.json", agy_clean)):
             (self.tmp / name).write_text(json.dumps(data), encoding="utf-8")
 
     def cleaned(self):

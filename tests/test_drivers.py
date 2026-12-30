@@ -183,8 +183,8 @@ class Agy(Base):
         self.assertIn(BOOK, msg["message"]["content"])
         self.assertFalse(c["settings"]["useG1Credits"])
         self.assertEqual(c["settings"]["permissions"]["allow"], [])
-        self.assertIn("read_file(*)", c["settings"]["permissions"]["deny"])
-        self.assertIn("write_file(*)", c["settings"]["permissions"]["deny"])
+        self.assertEqual(set(c["settings"]["permissions"]["deny"]),
+                         {"read_file(*)", "command(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"})
         self.assertEqual(c["env"], [])
         self.assertFalse(Path(c["cwd"]).exists())
         self.assertEqual(self.cleaned(), [["--yes", "conv-text-1"]])
@@ -196,8 +196,8 @@ class Agy(Base):
         self.assertEqual(data, GOOD)
         c, = self.calls()
         self.assertEqual(c["settings"]["permissions"]["allow"], ["read_file(*)"])
-        self.assertNotIn("read_file(*)", c["settings"]["permissions"]["deny"])
-        self.assertIn("command(*)", c["settings"]["permissions"]["deny"])
+        self.assertEqual(set(c["settings"]["permissions"]["deny"]),
+                         {"command(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"})
         self.assertIn("img_1.png", c["cwd_files"])
         self.assertIn("img_2.png", c["cwd_files"])
         content = json.loads(c["stdin"])["message"]["content"]
@@ -225,12 +225,37 @@ class Agy(Base):
         self.assertEqual(desk_claude.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
 
     def test_额度读不到触发失明护栏(self):
-        self.play(agy(GOOD), agy(GOOD), agy_usage=("not json", 1))
-        desk = self.desk(self.agy_cfg())
-        self.assertEqual(desk.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
-        self.stops(desk, "guard")
+        import doctor
+        for name, play in (("有usage", agy(GOOD)), ("缺usage零token", agy(GOOD, usage=None))):
+            with self.subTest(name):
+                for fn in ("calls.jsonl", "book/ledger.jsonl", "运行资料/安全.json"):
+                    (self.tmp / fn).unlink(missing_ok=True)
+                self.play(play, agy(GOOD), agy_usage=("not json", 1))
+                desk = self.desk(self.agy_cfg())
+                self.assertEqual(desk.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
+                self.stops(desk, "guard")
+                # 恢复有效额度后，经 doctor --real 解除失明停车
+                (self.tmp / "calls.jsonl").unlink(missing_ok=True)
+                self.play(agy(doctor.ANSWER), agy(GOOD), agy_usage=agy_usage_json(gem_5h=0.8, gem_7d=0.7))
+                doctor.run(desk, lambda level, text: None)
+                self.assertEqual(desk.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
+        (self.tmp / "calls.jsonl").unlink(missing_ok=True)
+        self.play(agy(GOOD, usage=None), agy(GOOD), agy_usage=("not json", 1))
         desk_open = self.desk(self.agy_cfg(allow_unknown_limits=True))
         self.assertEqual(desk_open.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
+
+    def test_会话清理失败有脱敏提醒且不重发(self):
+        import io, contextlib
+        self.play(agy(GOOD, cid="conv-keep-1"), agy_clean=1)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            data, _ = drivers.call(self.agy_cfg(), "fast", BOOK, [], SCHEMA)
+        self.assertEqual(data, GOOD)
+        self.assertEqual(len(self.calls()), 1)
+        msg = err.getvalue()
+        self.assertIn("清理未成功", msg)
+        self.assertNotIn(BOOK, msg)
+        self.assertNotIn(KEY, msg)
 
     def test_非订阅登录一律拒发(self):
         for agy_login, code in ((("Not logged in", 1), "not_logged_in"), ((f"Signed in as {KEY} (API Key)", 0), "paid_api_blocked"), (("", 0), "paid_api_blocked")):

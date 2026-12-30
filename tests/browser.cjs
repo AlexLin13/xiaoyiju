@@ -133,7 +133,7 @@ async function check(name, exe) {
       fs.writeFileSync(path.join(out,name+'-'+width+'.png'),Buffer.from(shot.data,'base64'));
     }
     await size(1280,900);
-    await evaluate("document.querySelector('#toggle-side').click()");
+    await evaluate("document.querySelector('#toggle-side').click(); document.querySelector('#toggle').click();");
     await call('Emulation.setEmulatedMedia',{media:'print'});
     assert.equal(await evaluate("['.top','.bar'].every(s=>getComputedStyle(document.querySelector(s)).display==='none') && ['.note','.ai','.shot img'].every(s=>document.querySelector(s).getBoundingClientRect().height>0)"),true);
     const pdf=await call('Page.printToPDF',{printBackground:true,paperWidth:8.27,paperHeight:11.69});
