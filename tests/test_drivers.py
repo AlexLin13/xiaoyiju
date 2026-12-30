@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fakes import BOOK, KEY, SCHEMA, Case, auth, claude, codex, contracts, web
+from fakes import BOOK, KEY, SCHEMA, Case, agy, agy_usage_json, auth, claude, codex, contracts, web
 import drivers, quota
 
 GOOD = {"n": 1}
@@ -160,6 +160,110 @@ class Codex(Base):
         self.play(codex('{"n": 1}'), login=("Logged in using an API key", 0))
         self.stops(self.desk(self.cfg("codex-cli", allow_paid_api=True)), "paid_api_blocked")
         self.assertEqual(self.calls(), [])
+
+
+class Agy(Base):
+    def agy_cfg(self, model="gemini-4-hydrogen-low", effort="low", **over):
+        slots = {"heavy": {"model": model, "effort": effort}, "fast": {"model": model, "effort": effort}, "vision": None}
+        return self.cfg("agy-cli", slots=slots, **over)
+
+    def test_纯文本往返与全禁工具(self):
+        self.play(agy(GOOD, cid="conv-text-1"))
+        data, rc = drivers.call(self.agy_cfg(), "fast", BOOK, [], SCHEMA)
+        self.assertEqual(data, GOOD)
+        self.assertEqual((rc["actual_model"], rc["input_tokens"], rc["output_tokens"], rc["paid"], rc["overage"]), ("gemini-4-hydrogen-low", 120, 15, False, False))
+        self.assertAlmostEqual(rc["util_5h"], 0.2, places=3)
+        self.assertAlmostEqual(rc["util_7d"], 0.3, places=3)
+        c, = self.calls()
+        self.assertEqual(c["name"], "agy")
+        self.assertIn("--disable-slash-commands", c["argv"])
+        self.assertNotIn(BOOK, " ".join(c["argv"]))
+        msg = json.loads(c["stdin"])
+        self.assertEqual(msg["event"], "user")
+        self.assertIn(BOOK, msg["message"]["content"])
+        self.assertFalse(c["settings"]["useG1Credits"])
+        self.assertEqual(c["settings"]["permissions"]["allow"], [])
+        self.assertIn("read_file(*)", c["settings"]["permissions"]["deny"])
+        self.assertIn("write_file(*)", c["settings"]["permissions"]["deny"])
+        self.assertEqual(c["env"], [])
+        self.assertFalse(Path(c["cwd"]).exists())
+        self.assertEqual(self.cleaned(), [["--yes", "conv-text-1"]])
+
+    def test_带图只读隔离并清理会话(self):
+        self.play(agy(GOOD, cid="conv-img-1"))
+        pics = [self.png("a.png"), self.png("b.png")]
+        data, _ = drivers.call(self.agy_cfg(), "vision", BOOK, [("p1", pics[0]), ("p2", pics[1])], SCHEMA)
+        self.assertEqual(data, GOOD)
+        c, = self.calls()
+        self.assertEqual(c["settings"]["permissions"]["allow"], ["read_file(*)"])
+        self.assertNotIn("read_file(*)", c["settings"]["permissions"]["deny"])
+        self.assertIn("command(*)", c["settings"]["permissions"]["deny"])
+        self.assertIn("img_1.png", c["cwd_files"])
+        self.assertIn("img_2.png", c["cwd_files"])
+        content = json.loads(c["stdin"])["message"]["content"]
+        self.assertTrue(content.index("p1") < content.index("p2") < content.index(BOOK))
+        self.assertEqual(self.cleaned(), [["--yes", "conv-img-1"]])
+
+    def test_按模型选额度池与跨通道隔离(self):
+        # Gemini 5h 用了 90%（剩余 10%），Claude 5h 只用了 10%（剩余 90%）
+        usage = agy_usage_json(gem_5h=0.1, gem_7d=0.5, claude_5h=0.9, claude_7d=0.6)
+        self.play(agy(GOOD, model="claude-sonnet-5-5-low"), agy(GOOD, model="gemini-4-hydrogen-low"), agy(GOOD, model="unknown-model"), agy_usage=usage)
+        _, rc_claude = drivers.call(self.agy_cfg("claude-sonnet-5-5-low"), "fast", BOOK, [], SCHEMA)
+        self.assertAlmostEqual(rc_claude["util_5h"], 0.1, places=3)
+        _, rc_gem = drivers.call(self.agy_cfg("gemini-4-hydrogen-low"), "fast", BOOK, [], SCHEMA)
+        self.assertAlmostEqual(rc_gem["util_5h"], 0.9, places=3)
+        _, rc_unk = drivers.call(self.agy_cfg("unknown-model"), "fast", BOOK, [], SCHEMA)
+        self.assertAlmostEqual(rc_unk["util_5h"], 0.9, places=3)
+
+        # agy-cli 85% 触线只锁 agy-cli，不锁 claude-cli
+        (self.tmp / "calls.jsonl").unlink()
+        self.play(agy(GOOD, model="gemini-4-hydrogen-low"), claude(GOOD), agy_usage=usage)
+        desk_agy = self.desk(self.agy_cfg("gemini-4-hydrogen-low"))
+        self.assertEqual(desk_agy.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
+        self.stops(desk_agy, "guard")
+        desk_claude = contracts.Desk(self.tmp / "另一本", self.cfg("claude-cli"))
+        self.assertEqual(desk_claude.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
+
+    def test_额度读不到触发失明护栏(self):
+        self.play(agy(GOOD), agy(GOOD), agy_usage=("not json", 1))
+        desk = self.desk(self.agy_cfg())
+        self.assertEqual(desk.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
+        self.stops(desk, "guard")
+        desk_open = self.desk(self.agy_cfg(allow_unknown_limits=True))
+        self.assertEqual(desk_open.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
+
+    def test_非订阅登录一律拒发(self):
+        for agy_login, code in ((("Not logged in", 1), "not_logged_in"), ((f"Signed in as {KEY} (API Key)", 0), "paid_api_blocked"), (("", 0), "paid_api_blocked")):
+            self.play(agy(GOOD), agy_login=agy_login)
+            with self.subTest(agy_login[0][:30]):
+                self.assertEqual(self.fail_code(self.agy_cfg(allow_paid_api=True)), code)
+        self.assertEqual(self.calls(), [])
+
+    def test_假成功与错误分流不泄密(self):
+        cases = [
+            (agy(None, response="", cid="c1"), "no_output"),
+            (agy(None, response=f"not json {BOOK}", cid="c2"), "bad_json"),
+            (agy(GOOD, denied=[{"action": "read_file"}], cid="c3"), "cli_failed"),
+            (agy(None, status="ERROR", code=1, error=f"quota exhausted {BOOK} {KEY}", cid="c4"), "usage_limit"),
+            (agy(None, status="ERROR", code=1, error=f"HTTP 429 rate limit {KEY}", cid="c5"), "http_429"),
+            (agy(None, status="ERROR", code=1, error="unauthenticated", cid="c6"), "not_logged_in"),
+            (agy(None, status="ERROR", code=1, error="max_tokens truncated", cid="c7"), "truncated"),
+        ]
+        self.play(*(p for p, _ in cases))
+        for _, code in cases:
+            self.assertEqual(self.fail_code(self.agy_cfg()), code)
+        self.assertEqual(len(self.cleaned()), len(cases))
+
+    def test_寻路(self):
+        cfg = {"provider": "agy-cli"}
+        local = (self.tmp / "agy/bin/agy.exe") if os.name == "nt" else (self.tmp / ".local/bin/agy")
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.tmp)}), mock.patch.object(Path, "home", return_value=self.tmp), mock.patch("shutil.which", return_value=self.exe("agy")):
+            self.assertEqual(drivers.find_exe(cfg), self.exe("agy"))
+            local.parent.mkdir(parents=True)
+            local.write_bytes(b"")
+            self.assertEqual(drivers.find_exe(cfg), str(local))
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.tmp / "x")}), mock.patch.object(Path, "home", return_value=self.tmp / "x"), mock.patch("shutil.which", return_value=None), self.assertRaises(drivers.DriverError):
+            drivers.find_exe(cfg)
 
 
 class Https(Base):

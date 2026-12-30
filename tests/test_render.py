@@ -208,7 +208,12 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(len(page.has("has-ai")), 1)
         text, page = self.render(blocks, zh=zh, notes={**notes, "enabled": False})
         self.assertFalse(page.has("ai") or page.has("guide") or page.has("has-ai") or 'id="toggle"' in text)
+        self.assertIn('id="toggle-side"', text)
+        self.assertIn('class="has-notes"', text)
         self.assertIn('<span class="hint">本书由 AI 翻译，重要引用请核对原书</span>', text)
+        plain, _ = self.render([block("body", "no notes at all")])
+        self.assertNotIn('id="toggle-side"', plain)
+        self.assertIn('class="single-column"', plain)
 
     def test_source_strips(self):
         words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa".split()

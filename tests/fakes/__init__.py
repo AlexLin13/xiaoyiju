@@ -37,6 +37,39 @@ def codex(answer=None, usage=True, code=0, **play):
     return {"answer": answer, "stdout": lines(events), "stderr": f"user\n{BOOK}\n429 quota\n", "exit": code, **play}
 
 
+def agy_usage_json(gem_5h=0.8, gem_7d=0.7, claude_5h=0.9, claude_7d=0.6, code=0):
+    """假 agy usage --json 输出，结构照实测 1.6.5 原样。"""
+    from datetime import datetime, timezone
+    now = int(time.time())
+    iso = lambda dt: datetime.fromtimestamp(now + dt, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    groups = [
+        {"name": "Gemini Models", "buckets": [
+            {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": gem_7d, "reset_time": iso(90000)},
+            {"id": "gemini-5h", "window": "5h", "remaining_fraction": gem_5h, "reset_time": iso(3600)},
+        ]},
+        {"name": "Claude and GPT models", "buckets": [
+            {"id": "3p-weekly", "window": "weekly", "remaining_fraction": claude_7d, "reset_time": iso(80000)},
+            {"id": "3p-5h", "window": "5h", "remaining_fraction": claude_5h, **({} if claude_5h == 1 else {"reset_time": iso(3000)})},
+        ]},
+    ]
+    return json.dumps({"conversation_id": "", "status": "SUCCESS", "command": {"name": "usage", "data": {"groups": groups}}}), code
+
+
+def agy(out=None, model="gemini-4-hydrogen-low", cid="conv-fake-001", status="SUCCESS", code=0, response=None, denied=None, error=None, **play):
+    """一次假 agy stream-json 作答，字段照 1.6.5 实测形状。"""
+    events = [{"event": "init", "conversation_id": cid, "init": {"model": model}}]
+    res = {"conversation_id": cid, "status": status, "response": json.dumps(out, ensure_ascii=False) if response is None and out is not None else (response or ""),
+           "usage": {"input_tokens": 120, "output_tokens": 15, "thinking_tokens": 8, "cache_read_tokens": 40, "total_tokens": 135}}
+    if out is not None:
+        res["structured_output"] = out
+    if denied is not None:
+        res["denied_actions"] = denied
+    if error is not None:
+        res["error"] = error
+    events.append({"event": "result", "result": res})
+    return {"stdout": lines(events), "exit": code, **play}
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         warnings.simplefilter("ignore", ResourceWarning)  # HTTPError 随异常留着已关的套接字，与被测行为无关
@@ -45,7 +78,8 @@ class Case(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(dir=work))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         env = {"FAKE_DIR": str(self.tmp), "FAKE_PYTHON": sys.executable, "no_proxy": "127.0.0.1", "FAKE_HTTP_KEY": KEY, "ANTHROPIC_API_KEY": KEY,
-               "CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_RETRY_WATCHDOG": "1", "CLAUDE_CODE_OAUTH_TOKEN": KEY, "OPENAI_API_KEY": KEY, "OPENAI_BASE_URL": "http://127.0.0.1:9", "CODEX_HOME": str(self.tmp), "CODEX_API_KEY": KEY}
+               "CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_RETRY_WATCHDOG": "1", "CLAUDE_CODE_OAUTH_TOKEN": KEY, "OPENAI_API_KEY": KEY, "OPENAI_BASE_URL": "http://127.0.0.1:9", "CODEX_HOME": str(self.tmp), "CODEX_API_KEY": KEY,
+               "GEMINI_API_KEY": KEY, "GOOGLE_API_KEY": KEY, "AGY_TEST_FLAG": KEY}
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
@@ -63,9 +97,13 @@ class Case(unittest.TestCase):
         api = {**cfg["api"], "api_key_env": "FAKE_HTTP_KEY", **over.pop("api", {})}
         return {**cfg, "provider": provider, "exe": "" if provider == "https-api" else self.exe(provider[:-4]), "timeout_s": 20, "api": api, **over}
 
-    def play(self, *plays, login=("Logged in using ChatGPT", 0), status=auth()):
-        for name, data in (("plays.json", plays), ("login.json", login), ("auth.json", status)):
+    def play(self, *plays, login=("Logged in using ChatGPT", 0), status=auth(), agy_login=(f"Signed in as {KEY}@example.test (Google OAuth).", 0), agy_usage=None):
+        for name, data in (("plays.json", plays), ("login.json", login), ("auth.json", status), ("agy_login.json", agy_login), ("agy_usage.json", agy_usage or agy_usage_json())):
             (self.tmp / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def cleaned(self):
+        log = self.tmp / "cleaned.jsonl"
+        return [json.loads(s) for s in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
     def calls(self):
         log = self.tmp / "calls.jsonl"

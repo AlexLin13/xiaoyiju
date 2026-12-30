@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 FOLDER = "额度记录"
+PROVIDERS = ("claude-cli", "agy-cli")
 NAMES = {"5h": "5 小时", "7d": "7 天"}
 ASK_DOCTOR = "额度恢复后运行一次 python 程序区/tools/run_book.py doctor --real，它查到确已恢复才会放行"
 
@@ -36,9 +37,11 @@ def windows(row):
     return {"5h": (number(row.get("util_5h")), number(row.get("resets_at"))), "7d": (number(row.get("util_7d")), number(row.get("resets_7d")))}
 
 
-def tells(row):
+def tells(row, provider=None):
     """这张回执说没说得出额度或计费的事。没有发到服务端的不算。"""
-    return row.get("provider") == "claude-cli" and bool(row.get("input_tokens") or row.get("paid") or row.get("overage") or any(u is not None for u, _ in windows(row).values()))
+    p = row.get("provider")
+    ok = p == provider if provider else p in PROVIDERS
+    return ok and p in PROVIDERS and bool(row.get("input_tokens") or row.get("paid") or row.get("overage") or any(u is not None for u, _ in windows(row).values()))
 
 
 def when(row):
@@ -56,7 +59,7 @@ def lacking(receipts, cfg):
     said = lambda key: all(r.get(key) is False for r in receipts)
     gaps["overage"] = [*gaps["5h"], *gaps["7d"], *([] if said("overage") else ["有没有在用超额"])]  # 分不清是哪个窗口用满引起的，两个都要看到
     gaps["paid"] = [] if said("paid") else ["走的是不是订阅"]
-    if not receipts or not all(tells(r) and not judge([r], cfg) for r in receipts):
+    if not receipts or not all(tells(r, cfg["provider"]) and not judge([r], cfg) for r in receipts):
         gaps = {k: gap or ["每个模型槽都正常的回执"] for k, gap in gaps.items()}
     return gaps
 
@@ -66,11 +69,12 @@ def later(*signals):
     return None if any(not s["reset"] for s in signals) else max(s["reset"] for s in signals)
 
 
-def fold(rows, top, now):
+def fold(rows, top, now, provider=None):
     """按时间合成当前状态 {信号: {used, reset, since}}。没到恢复时间，后来的低读数压不掉先前的触线。"""
     state = {}
     alive = lambda t: {k: s for k, s in state.items() if not s["reset"] or s["reset"] > t}
-    for row in sorted((r for r in rows if "clear" in r or tells(r)), key=when):
+    keep = lambda r: ("clear" in r and (provider is None or r.get("provider", "claude-cli") == provider)) or tells(r, provider)
+    for row in sorted((r for r in rows if keep(r)), key=when):
         at = when(row)
         state = alive(at)
         if "clear" in row:
@@ -107,13 +111,17 @@ def gather(shelf):
 
 def judge(rows, cfg):
     """返回 [(错误名, 说明, 恢复时间)]，空就是可以办。恢复时间为 None 的要等体检解除。"""
-    top, state, out = cfg["max_utilization"], fold(rows, cfg["max_utilization"], time.time()), []
+    provider = cfg["provider"]
+    if provider not in PROVIDERS:
+        return []
+    top, state, out = cfg["max_utilization"], fold(rows, cfg["max_utilization"], time.time(), provider), []
 
     def stop(code, text, signal):
         back = time.strftime("%m-%d %H:%M 恢复", time.localtime(signal["reset"])) if signal["reset"] else "恢复时间不明，" + ASK_DOCTOR
         out.append((code, f"{text}，{back}", signal["reset"]))
     if "paid" in state:
-        out.append(("paid_api_blocked", "有回执说 Claude 程序走了按量密钥，不是订阅，已停车。查明并改回订阅登录后，运行一次 python 程序区/tools/run_book.py doctor --real，它查到确是订阅才会放行", None))
+        who = "Claude 程序" if provider == "claude-cli" else "Antigravity (agy) 程序"
+        out.append(("paid_api_blocked", f"有回执说 {who}走了按量密钥，不是订阅，已停车。查明并改回订阅登录后，运行一次 python 程序区/tools/run_book.py doctor --real，它查到确是订阅才会放行", None))
     if "overage" in state:
         stop("guard", "账号正在使用超额付费用量", state["overage"])
     for k, name in NAMES.items():

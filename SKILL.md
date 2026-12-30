@@ -16,6 +16,7 @@ description: 带读者用小译局把一本 PDF 或 EPUB 译成中文网页书�
 5. **选通道**，写在 `运行资料/config.json`。Claude 订阅可用就用默认通道，在第 6 步一并告诉读者；不可用再请读者选。
    - `claude-cli`（默认）：用 `claude auth status` 查登录，须是 Pro、Max 或 Team 订阅。输出里有邮箱，不要复述。提示找不到 `claude` 时，先看用户目录下的 `.local\bin\claude.exe`，在就用完整路径运行，小译局自己也会找到它；确实没有，读者同意后再从官方渠道安装。没登录，请读者自己运行 `claude auth login`。
    - `codex-cli`：把 `provider` 改成 `codex-cli`，并把 `slots` 里的 `model` 换成 Codex 可用的型号，默认的 `opus`、`sonnet` 是 Claude 的。须用 ChatGPT 账号登录。告诉读者这条通道没有真实办过书，也读不到额度，85% 停车对它不起作用，每次都要用 `--limit` 限定次数。
+   - `agy-cli`：把 `provider` 改成 `agy-cli`，并把 `slots` 里的 `model` 换成 `agy models` 列出的型号（如 `gemini-4-neon-high` / `gemini-4-hydrogen-low`）。用 `agy login --status` 查 Google OAuth 订阅登录（输出里有邮箱，不要复述）。提示找不到 `agy` 时，先看用户本地应用目录下的 `agy\bin\agy.exe`，小译局也会自动找它。程序每次调用都锁死不扣超额 AI Credits、跑完自动按 ID 清理临时会话，并经 `agy usage --json` 接入 85% 订阅额度停车。
    - `https-api`：按量收费，只在读者明确要求时照 README 配置。密钥由读者自己设进环境变量，不要让他发给你。
    - `run_book doctor` 只查配置文件，查不出程序有没有装好、登录是否有效。`doctor --real` 会真的发几次小请求，须先问。
 6. **请读者点头**：说清书会发给哪家服务商、大约几次请求、Token 区间、有没有上限、哪些还不知道。`look` 给的是全书的数；试读只办开头一小段，PDF 大约 5 到 10 次，EPUB 两三次，有返工会多些。不要把估算说成账单。

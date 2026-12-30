@@ -96,7 +96,7 @@ class Boundary(fakes.Case):
         self.start()
         self.go("run", self.name, "--limit", "1", code=3)
         self.assertEqual(self.send.call_count, 1)
-        for alt in ("https-api", "codex-cli"):
+        for alt in ("https-api", "codex-cli", "agy-cli"):
             write_json(self.config, self.cfg(alt, allow_paid_api=True, max_total_tokens=100000))
             self.assertIn("通道变更", self.go("run", self.name, code=3))
         self.assertEqual(self.send.call_count, 1)

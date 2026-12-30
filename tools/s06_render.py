@@ -372,10 +372,15 @@ def run(desk, source, out, trial=False):
     guide = extra["guide"]
     if extra["enabled"] and not guide:
         facts["AI 导读"] = "本卷未刊导读。"
-    classes = " ".join(c for c, on in (("has-ai", text.ai), ("single-column", not text.ai and not any(b["kind"] == "footnote" for b in shown))) if on)
+    has_notes = bool(text.ai or any(b["kind"] == "footnote" for b in shown))
+    classes = " ".join(c for c, on in (("has-ai", text.ai), ("has-notes", has_notes), ("single-column", not has_notes)) if on)
+    side_btn = '<button type="button" id="toggle-side" aria-pressed="true">收起注释栏</button>'
+    ai_btn = '<button type="button" id="toggle" aria-pressed="true">隐去 AI 注</button>'
+    hint = '<span class="hint">本书由 AI 翻译，重要引用请核对原书</span>'
+    side = f'<span class="actions">{side_btn}{ai_btn}</span>' if text.ai else (f'{hint}<span class="actions">{side_btn}</span>' if has_notes else hint)
     fill = {
         "title": title + ("（试读版）" if trial else ""), "name": title, "author": author, "classes": classes,
-        "side": '<button type="button" id="toggle" aria-pressed="true">隐去 AI 注</button>' if text.ai else '<span class="hint">本书由 AI 翻译，重要引用请核对原书</span>',
+        "side": side,
         "toc": toc, "strip": strip, "body": body, "ledger": ledger_html(desk.rows), "issues": issues,
         "trial": f'<p class="trial"><b>这是试读版。</b>{reach}{"，全书尚未办完" if more else ""}。{trial_hint}</p>' if trial else "",
         "end": f'<p class="trial end">试读到这里为止。{reach}。</p>' if trial else "",

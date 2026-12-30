@@ -88,6 +88,32 @@ async function check(name, exe) {
         await Promise.all([...document.images].map(img=>img.decode()));
         result.jump=await click('.mark a');result.back=await click('.note .back a');
         q('#toggle').click();result.hidden=css('.ai').display==='none' && css('.note').display!=='none'; q('#toggle').click();
+        // 收起注释栏 -> 正文居中 + 悬停/点击弹出浮窗 + 点别处消失
+        q('#toggle-side').click();
+        const centered=box('#b0001');
+        const centerDiff=Math.abs((centered.left+centered.right)/2 - document.documentElement.clientWidth/2);
+        const sideHidden=css('.side').display==='none';
+        let tipHover=false, tipHoverLeave=false, tipClick=false, tipClickAway=false, tipAi=false, hashStayed=false;
+        const mark=q('.mark a'), aimark=q('.aimark a'), tip=q('.tip');
+        if(innerWidth===1280){
+          mark.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse',bubbles:false}));
+          const tb=tip.getBoundingClientRect();
+          tipHover=!tip.hidden && tip.textContent.includes('港口东侧') && tb.left>=0 && tb.right<=innerWidth && tb.top>=0 && tb.bottom<=innerHeight;
+          mark.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse',bubbles:false}));
+          await new Promise(r=>setTimeout(r,200));
+          tipHoverLeave=tip.hidden;
+        }
+        const beforeHash=location.hash;
+        mark.click();
+        const cb=tip.getBoundingClientRect();
+        tipClick=!tip.hidden && tip.textContent.includes('港口东侧') && cb.left>=0 && cb.right<=innerWidth && cb.top>=0 && cb.bottom<=innerHeight;
+        hashStayed=location.hash===beforeHash;
+        aimark.click();
+        tipAi=!tip.hidden && tip.classList.contains('ai') && tip.textContent.includes('航标灯');
+        q('.cover h1').click();
+        tipClickAway=tip.hidden;
+        result.sideMode={sideHidden,centerDiff,tipHover,tipHoverLeave,tipClick,tipClickAway,tipAi,hashStayed};
+        q('#toggle-side').click();
         const img=q('.shot img'); img.closest('details').open=true; await img.decode();
         result.crop=[img.naturalWidth,img.naturalHeight,q('.shot figcaption').textContent];
         return result;
@@ -97,6 +123,9 @@ async function check(name, exe) {
       assert.ok(data.menuFits);assert.equal(data.width,width);assert.equal(data.overflow,0);assert.equal(data.badLinks,0);
       assert.equal(width===1280?data.side:data.below,true);assert.notEqual(...data.colors);
       assert.equal(data.hidden,true);assert.equal(data.jump,'#b0002');assert.equal(data.back,'#ref1');
+      assert.equal(data.sideMode.sideHidden,true);assert.ok(data.sideMode.centerDiff<2, '收起注释栏后正文应居中: '+data.sideMode.centerDiff);
+      if(width===1280){assert.equal(data.sideMode.tipHover,true);assert.equal(data.sideMode.tipHoverLeave,true);}
+      assert.equal(data.sideMode.tipClick,true);assert.equal(data.sideMode.tipAi,true);assert.equal(data.sideMode.tipClickAway,true);assert.equal(data.sideMode.hashStayed,true);
       assert.ok(data.crop[0]>data.crop[1] && data.crop[1]>0 && data.crop[2].includes('本段所在的部分'));
       await evaluate('window.scrollTo(0,0)');
       await sleep(350);
@@ -104,6 +133,7 @@ async function check(name, exe) {
       fs.writeFileSync(path.join(out,name+'-'+width+'.png'),Buffer.from(shot.data,'base64'));
     }
     await size(1280,900);
+    await evaluate("document.querySelector('#toggle-side').click()");
     await call('Emulation.setEmulatedMedia',{media:'print'});
     assert.equal(await evaluate("['.top','.bar'].every(s=>getComputedStyle(document.querySelector(s)).display==='none') && ['.note','.ai','.shot img'].every(s=>document.querySelector(s).getBoundingClientRect().height>0)"),true);
     const pdf=await call('Page.printToPDF',{printBackground:true,paperWidth:8.27,paperHeight:11.69});
@@ -113,7 +143,7 @@ import pymupdf, json
 with pymupdf.open("work/ls-browser/${name}.pdf") as doc:
     text="".join("".join(p.get_text().split()) for p in doc)
     assert all(s in text for s in ["港口手记","巡灯人","港口东侧","航标灯","本段所在的部分"]),text[:200]
-    assert "隐去AI注" not in text
+    assert "隐去AI注" not in text and "收起注释栏" not in text and "显示注释栏" not in text
     assert any(p.get_images() for p in doc)
     print(json.dumps(dict(pages=len(doc),bothNotes=True,proofImage=True)))
 `));

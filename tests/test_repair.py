@@ -31,7 +31,7 @@ class Repair(Case):
         for name in ("a", "b"):
             epub(self.tmp / "待办区" / (name + ".epub"), {"body.xhtml": doc(f"<p>text {name}</p>")})
         self.model = Model()
-        for fn, side in (("confirm_subscription", None), ("claude_cli", self.answer), ("codex_cli", self.answer)):
+        for fn, side in (("confirm_subscription", None), ("claude_cli", self.answer), ("codex_cli", self.answer), ("agy_cli", self.answer)):
             patch = mock.patch.object(drivers, fn, side_effect=side)
             patch.start()
             self.addCleanup(patch.stop)
@@ -131,7 +131,7 @@ class Repair(Case):
             self.assertEqual(row[key], self.reserve[key])
         self.ask({**cfg, "max_total_tokens": row["input_tokens"] + row["output_tokens"]}, "paid_cap")
         self.ask({**cfg, "max_cost_usd": row["est_cost_usd"]}, "paid_cap")
-        for provider in ("claude-cli", "codex-cli"):
+        for provider in ("claude-cli", "codex-cli", "agy-cli"):
             self.assertEqual(self.ask(self.cfg(provider)), {"n": 1})
         self.assertEqual(self.ask(cfg), {"n": 1})
 

@@ -85,7 +85,7 @@ def admit(desk, state, step):
     if cfg["provider"] != "https-api" and any(cfg[k] is not None for k in ("max_total_tokens", "max_cost_usd")):
         raise SafeStop("paid_cap", "订阅通道无法保证 Token 或美元硬上限，请只用 --limit")
     stops = quota.judge(state["rows"], cfg)
-    if stops and (step != "doctor" or cfg["provider"] != "claude-cli" or any(s[2] for s in stops)):
+    if stops and (step != "doctor" or cfg["provider"] not in quota.PROVIDERS or any(s[2] for s in stops)):
         raise SafeStop(stops[0][0], "；".join(s[1] for s in stops))
     if cfg["provider"] != "https-api":
         return

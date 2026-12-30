@@ -2,7 +2,7 @@
 
 **把一本外文 PDF 或 EPUB 书籍，制作成单文件、可离线阅读的中文 HTML 电子书。**
 
-保留原书插图与可往返跳转的原书脚注，支持桌面与手机端自适应排版、目录导航与直接打印；可选生成全书导读与随文短注。程序是本地运行的 Python 脚本，**无需数据库、无需后台服务、无需前端构建环境**，直接调用读者自己登录的 AI 命令行工具或自有 HTTPS API 干活。
+保留原书插图与可往返跳转的原书脚注，支持桌面与手机端自适应排版、目录导航、一键收起注释栏切换居中浮窗阅读与直接打印；可选生成全书导读与随文短注。程序是本地运行的 Python 脚本，**无需数据库、无需后台服务、无需前端构建环境**，直接调用读者自己登录的 AI 命令行工具或自有 HTTPS API 干活。
 
 ---
 
@@ -41,7 +41,7 @@
   - 支持 `--trial` 先出试读版看译风和排版，满意后再续办全书（已译试读段自动复用）；
   - 全书通读建立统一术语表并汇总分歧译名；按需开启逐段译校（`--review`）、默认折叠的卷首导读（`--guide`）与经一道独立终审、尽量避免剧透的随文短注（`--ai-notes`）。
 - **预算与额度护栏**：设定的上限决定程序是否继续发送，实际费用以服务商账单为准。
-  - 支持 `claude-cli`、`codex-cli`（走官方订阅；`claude-cli` 读到用量达 85% 时默认停车，分开判定 5 小时/7 天/超额状态，`codex-cli` 读不到额度，不会这样停，请用 `--limit` 控制次数）及 `https-api`（须显式开启 `allow_paid_api` 并设定 Token 或美元硬上限，计费不明时立即停报并按最坏估值保全预算，不自动重试）；
+  - 支持 `claude-cli`、`agy-cli`、`codex-cli`（走官方订阅；`claude-cli` 与 `agy-cli` 读到用量达 85% 时默认按各自通道停车，分开判定 5 小时/7 天窗口，`agy-cli` 同时锁死不扣超额 AI Credits 并清理单次临时会话；`codex-cli` 读不到额度，不会这样停，请用 `--limit` 控制次数）及 `https-api`（须显式开启 `allow_paid_api` 并设定 Token 或美元硬上限，计费不明时立即停报并按最坏估值保全预算，不自动重试）；
   - 中断、断电或达到次数上限后，用原命令续办；按量接口遇到计费不明会先停一次，待你核账后再续。
 - **成书后可精准局部修订**：哪页抄错用 `fix-page` 回炉、哪段不顺用 `retranslate` 按段号或摘录重译、想改某个专名译法用 `term` 自动只重译命中段落、调完用 `render` 本地零请求重排。每次修订前自动留存旧稿。
 - **附带 Agent Skill**：程序区内置 `SKILL.md`，可直接配合支持 Skill 的 AI 助手协助探书、办书与局部修订（严守先离线探书、经人工授权才发请求的边界）。
@@ -55,12 +55,13 @@
 - **Python 直接依赖**：2 个（见 `程序区/requirements.txt`），连同它们自带的依赖，约需数百 MB 磁盘空间
   - `pymupdf`
   - `pillow`
-- **模型通道（三选一）**：
+- **模型通道（四选一）**：
   - `claude-cli`（默认）：本地已安装官方独立版 Claude CLI 并登录订阅
+  - `agy-cli`：本地已安装官方 Antigravity CLI（`agy`）并用 Google OAuth 订阅登录
   - `codex-cli`：本地已安装官方独立版 Codex CLI 并登录订阅
   - `https-api`：兼容 OpenAI 或 Anthropic 协议的自有 HTTPS API（通过环境变量读取密钥，不写入配置文件）
 
-**实际验证范围**：现行程序只用 `claude-cli` 完整办过一本 368 页、带旧 OCR 文字层的德文扫描 PDF，之后又做过一轮修改，修改后只有离线测试。`codex-cli` 和 `https-api` 只做过离线模拟测试，尚未用真实服务办过书。EPUB 只在早期版本上真实办过，程序改写后还没有重办。第一次使用请先试读，并把 `--limit` 设小。
+**实际验证范围**：已于 Windows 11、Python 3.13 实测验证：① `claude-cli` 完整办完过一本 368 页带旧 OCR 文字层的德文扫描 PDF（改版前）；② `agy-cli` 已完整办通 8 页带旧 OCR 与插图的英文扫描 PDF（含导读与随文短注）以及一本 7 章节英文 EPUB；③ `https-api`（OpenAI 兼容接口）已完整办通同一本英文 EPUB，并完成带图体检；④ 新版收起注释栏与居中浮窗交互已在 Chrome / Edge 无头浏览器（桌面 1280px、手机 375px 与打印 PDF）通过验证。`codex-cli`、真实撞上订阅额度线停车、真手机和纸张打印仍待真实验证。第一次使用请先试读，并把 `--limit` 设小。
 
 ---
 
@@ -113,7 +114,7 @@ python -B 程序区/tools/run_book.py init --first
 
 初始化后打开 `运行资料/config.json`，按你的实际通道填写：
 
-- **订阅 CLI（`claude-cli` / `codex-cli`）**：`exe` 留空自动查找（或填可执行文件绝对路径），按实际服务填写 `slots` 下的 `model` 与 `effort`（`vision` 留空时沿用 `heavy`，也可用 `step_slots` 单独指定工序档位）。
+- **订阅 CLI（`claude-cli` / `agy-cli` / `codex-cli`）**：`exe` 留空自动查找（或填可执行文件绝对路径），按实际服务填写 `slots` 下的 `model` 与 `effort`（`vision` 留空时沿用 `heavy`，也可用 `step_slots` 单独指定工序档位）。其中 `agy-cli` 须填写 `agy models` 列出的模型名（如 `gemini-4-neon-high`、`gemini-4-hydrogen-low`）。
 - **按量接口（`https-api`）**：须显式设置 `"allow_paid_api": true`，填写 `api.base_url`、`api.wire_format`（`openai` 或 `anthropic`）、环境变量名 `api.api_key_env`、输入输出单价（`usd_per_mtok_in` / `usd_per_mtok_out`），以及至少一种硬上限（`max_total_tokens` 或 `max_cost_usd`）。办 PDF 要发页图，还须按服务商说明填写 `api.max_tokens_per_image`。**切勿将密钥直接写入配置文件。**
 
 ### 4. 先试读，再办全书
@@ -226,8 +227,8 @@ python -B tests/e2e.py
 **XiaoYiJu** is a lightweight, local-first Python CLI tool that turns foreign-language **PDF** and **EPUB** books into single-file, offline-readable **Chinese HTML** editions—preserving illustrations, interactive footnotes, responsive desktop/mobile layout, and print styling.
 
 - **Small footprint**: Python 3.11+ with two direct dependencies, `PyMuPDF` and `Pillow`—no database, no background server, no Node runtime.
-- **Bring your own AI**: Works with your own `claude-cli` / `codex-cli` subscription or an OpenAI/Anthropic-compatible `https-api` endpoint. Page images and text are sent to the service you choose.
-- **Book-length workflow**: Offline cost estimation (`look`), trial chapters before full run (`--trial`), book-wide glossary resolution, optional review (`--review`), collapsible reading guide (`--guide`), reviewed inline notes (`--ai-notes`), and surgical post-editing (`fix-page`, `retranslate`, `term`, `render`).
-- **Safety & budget guards**: Subscription utilization cutoff for `claude-cli` (default 85%; not available for `codex-cli`), explicit paid-API opt-in with hard token/USD caps, fail-closed billing accounting, and resumable progress.
-- **Tested so far**: Windows 11 and Python 3.13. The current pipeline has processed one full 368-page scanned German PDF via `claude-cli`, before the latest round of changes. `codex-cli` and `https-api` have only been covered by offline tests, and EPUB has only been run for real on an earlier version.
+- **Bring your own AI**: Works with your own `claude-cli` / `agy-cli` / `codex-cli` subscription or an OpenAI/Anthropic-compatible `https-api` endpoint. Page images and text are sent to the service you choose.
+- **Book-length workflow**: Offline cost estimation (`look`), trial chapters before full run (`--trial`), book-wide glossary resolution, optional review (`--review`), collapsible reading guide (`--guide`), reviewed inline notes (`--ai-notes`), toggleable side-notes / centered floating-popover reading mode, and surgical post-editing (`fix-page`, `retranslate`, `term`, `render`).
+- **Safety & budget guards**: Subscription utilization cutoff for `claude-cli` and `agy-cli` (default 85%, isolated per provider; not available for `codex-cli`), explicit paid-API opt-in with hard token/USD caps, fail-closed billing accounting, and resumable progress.
+- **Tested so far**: Windows 11 and Python 3.13. Verified end-to-end on real books with `claude-cli` (368-page scanned German PDF, pre-revision), `agy-cli` (8-page scanned English PDF with OCR layer, figures, footnotes, guide & notes, plus a 7-section English EPUB), and OpenAI-compatible `https-api` (the same English EPUB plus image smoke check). `codex-cli`, real utilization cutoff trips, physical phones, and paper printing have not yet been verified on real hardware/services.
 - **License**: AGPL-3.0-only, with an additional permission for the HTML books you produce.

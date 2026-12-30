@@ -59,7 +59,7 @@ def run(desk, tell=lambda level, text: print(level, text)):
         if data != ANSWER:
             raise SafeStop("bad_reply", "体检样张答案不符")
         receipts.append(desk.rows[-1])
-        if desk.cfg["provider"] == "claude-cli":
+        if desk.cfg["provider"] in quota.PROVIDERS:
             hot = quota.judge(receipts[-1:], desk.cfg)
             if hot:
                 raise SafeStop(hot[0][0], hot[0][1] + "。还差这些证据：" + "、".join(k for k,v in quota.lacking(receipts, desk.cfg).items() if v))
@@ -67,13 +67,13 @@ def run(desk, tell=lambda level, text: print(level, text)):
     state = read_json(file)
     begun = min([begun] + [r["at"] for r in receipts])
     gaps = quota.lacking(receipts, desk.cfg)
-    state["rows"].append({"at": time.time(), "clear": begun, "signals": [k for k,v in gaps.items() if not v]})
+    state["rows"].append({"at": time.time(), "clear": begun, "provider": desk.cfg["provider"], "signals": [k for k,v in gaps.items() if not v]})
     write_json(file, state)
     stops = quota.judge(state["rows"], desk.cfg)
     if stops:
         raise SafeStop("guard", stops[0][1] + "。还差这些证据：" + "、".join(k for k,v in gaps.items() if v))
-    if desk.cfg["provider"] == "claude-cli":
-        state = quota.fold(receipts, desk.cfg["max_utilization"], time.time())
+    if desk.cfg["provider"] in quota.PROVIDERS:
+        state = quota.fold(receipts, desk.cfg["max_utilization"], time.time(), desk.cfg["provider"])
         missing = [v+"额度" for k,v in quota.NAMES.items() if gaps[k]]
         info = "，".join(f"{v}已用 {state[k]['used']:.0%}" for k,v in quota.NAMES.items() if k in state)
         tell("提醒" if missing else "通过", "额度读数：" + info + ("，没有读到" + "、".join(missing) if missing else ""))

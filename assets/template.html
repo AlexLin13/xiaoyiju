@@ -25,8 +25,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .top b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top .by { flex: 0 1 auto; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top .hint { margin-left: auto; flex: none; font-size: 13px; opacity: .75; }
-.top button { display: none; margin-left: auto; flex: none; padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .5); border-radius: 4px; background: none; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
-.js .top button { display: block; }
+.top .actions { display: none; margin-left: auto; flex: none; align-items: center; gap: 8px; }
+.js .top .actions { display: flex; }
+.top .hint + .actions { margin-left: 0; }
+.top button { flex: none; padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .5); border-radius: 4px; background: none; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
 .top button:hover { background: rgba(255, 255, 255, .12); }
 
 .bar { position: sticky; top: var(--head); z-index: 2; background: #f4efe4; border-bottom: 1px solid var(--line); font: 14px/42px var(--sans); }
@@ -60,7 +62,9 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .guide p { margin: .7em 0; text-indent: 2em; white-space: pre-line; }
 
 .row { display: grid; grid-template-columns: minmax(0, 680px) 300px; grid-template-rows: auto 1fr; column-gap: 36px; justify-content: center; }
-.single-column .row { grid-template-columns: minmax(0, 680px); }
+.single-column .row, .hide-side-notes .row { grid-template-columns: minmax(0, 680px); }
+.hide-side-notes .side { display: none; }
+.hide-side-notes .cover, .hide-side-notes .guide, .hide-side-notes .trial, .hide-side-notes .about { max-width: 680px; }
 .main, .rest { grid-column: 1; align-self: start; min-width: 0; }
 .side { grid-column: 2; grid-row: 1 / span 2; align-self: start; min-width: 0; padding: 4px 0 16px; font: 14px/1.6 var(--sans); }
 .stay > .side { grid-row: 1; position: sticky; top: calc(var(--bars) + 10px); }
@@ -102,6 +106,11 @@ sup { font: 12px/0 var(--sans); vertical-align: super; }
 .ai button { color: var(--navy); }
 .hide-ai-notes .card.ai, .hide-ai-notes .aimark { display: none; }
 .hide-ai-notes .pin { text-decoration: none; }
+.tip { position: fixed; z-index: 20; width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; padding: 11px 14px 12px; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 6px; background: #fffdf8; box-shadow: 0 10px 28px rgba(27, 42, 74, .18); font: 14px/1.65 var(--sans); color: var(--ink); }
+.tip.ai { border-left-color: var(--navy); background: #f7f9fc; }
+.tip .card { margin: 0; padding: 0; border: 0; background: none; }
+.tip .back, .tip button { display: none !important; }
+.tip .says { max-height: none !important; -webkit-mask-image: none !important; mask-image: none !important; }
 :target { animation: hit 2.2s ease-out; }
 @keyframes hit { from { background-color: #f3dc9a; } }
 @media (prefers-reduced-motion: reduce) { :target { animation: none; outline: 2px solid var(--gold); } }
@@ -132,12 +141,14 @@ tfoot th, tfoot td { border-bottom: 0; font-weight: 600; }
 
 @media (max-width: 900px) {
   :root { --head: auto; --bars: 42px; }
-  .has-ai { --head: 48px; --bars: 90px; }
-  html:not(.has-ai) .top { position: static; }
+  .has-notes { --head: 48px; --bars: 90px; }
+  html:not(.has-notes) .top { position: static; }
   .top > div, .bar > div { padding: 0 18px; }
   .top > div { min-height: 48px; flex-wrap: nowrap; }
   .top .hint, .top .by { display: none; }
-  html:not(.has-ai) .bar { top: 0; }
+  .top .hint + .actions { margin-left: auto; }
+  .top button { padding: 4px 9px; font-size: 12px; }
+  html:not(.has-notes) .bar { top: 0; }
   .page { padding: 0 18px 56px; }
   .toc ol { left: 18px; width: calc(100vw - 36px); }
   .cover { padding: 40px 0 28px; }
@@ -155,10 +166,10 @@ tfoot th, tfoot td { border-bottom: 0; font-weight: 600; }
 @media print {
   @page { margin: 18mm 16mm; }
   body { background: #fff; font-size: 11pt; }
-  .top, .bar, .card button, .back { display: none !important; }
+  .top, .bar, .card button, .back, .tip { display: none !important; }
   .page { max-width: none; padding: 0; }
   .row { display: block; }
-  .side, .stay > .side { position: static; padding: 0 0 8px; }
+  .side, .stay > .side, .hide-side-notes .side { display: block !important; position: static; padding: 0 0 8px; }
   .says { max-height: none !important; -webkit-mask-image: none !important; mask-image: none !important; }
   .card, .gap, .trial, .guide { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .plate, .card { break-inside: avoid; }
@@ -237,22 +248,111 @@ tfoot th, tfoot td { border-bottom: 0; font-weight: 600; }
     });
   });
 
+  var tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  body.appendChild(tip);
+  var tipAnchor = null, tipPinned = false, tipTimer = 0;
+
+  function placeTip(anchor) {
+    if (tip.hidden || !anchor) return;
+    var r = anchor.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, pad = 12;
+    if (r.bottom < 0 || r.top > innerHeight) { hideTip(); return; }
+    var left = Math.max(pad, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - pad));
+    var top = r.bottom + 8;
+    if (top + h > innerHeight - pad && r.top - h - 8 >= pad) top = r.top - h - 8;
+    else if (top + h > innerHeight - pad) top = Math.max(pad, innerHeight - h - pad);
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(top) + 'px';
+  }
+  function hideTip() {
+    clearTimeout(tipTimer);
+    tip.hidden = true;
+    tip.innerHTML = '';
+    tipAnchor = null;
+    tipPinned = false;
+  }
+  function showTip(link, pinned) {
+    if (!body.classList.contains('hide-side-notes')) return;
+    var id = decodeURIComponent((link.getAttribute('href') || '').slice(1));
+    var card = id && document.getElementById(id);
+    if (!card || (card.classList.contains('ai') && body.classList.contains('hide-ai-notes'))) return;
+    clearTimeout(tipTimer);
+    var copy = card.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.classList.remove('folded');
+    $('[id]', copy).forEach(function (n) { n.removeAttribute('id'); });
+    tip.innerHTML = '';
+    tip.classList.toggle('ai', card.classList.contains('ai'));
+    tip.appendChild(copy);
+    tip.hidden = false;
+    tipAnchor = link;
+    tipPinned = !!pinned;
+    placeTip(link);
+  }
+  function scheduleHide() {
+    if (tipPinned) return;
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(hideTip, 140);
+  }
+
+  $('.mark a, .aimark a').forEach(function (link) {
+    link.addEventListener('pointerenter', function (e) {
+      if (e.pointerType === 'touch' || !body.classList.contains('hide-side-notes')) return;
+      if (!tipPinned || tipAnchor !== link) showTip(link, false);
+    });
+    link.addEventListener('pointerleave', function (e) {
+      if (e.pointerType === 'touch' || !body.classList.contains('hide-side-notes')) return;
+      scheduleHide();
+    });
+    link.addEventListener('focus', function () {
+      if (body.classList.contains('hide-side-notes')) showTip(link, false);
+    });
+    link.addEventListener('blur', function () {
+      if (body.classList.contains('hide-side-notes')) scheduleHide();
+    });
+    link.addEventListener('click', function (e) {
+      if (!body.classList.contains('hide-side-notes')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (tipPinned && tipAnchor === link && !tip.hidden) hideTip();
+      else showTip(link, true);
+    });
+  });
+  tip.addEventListener('pointerenter', function () { clearTimeout(tipTimer); });
+  tip.addEventListener('pointerleave', function () { scheduleHide(); });
+
+  var toggleSide = document.getElementById('toggle-side');
+  if (toggleSide) toggleSide.onclick = function () {
+    var off = body.classList.toggle('hide-side-notes');
+    toggleSide.textContent = off ? '显示注释栏' : '收起注释栏';
+    toggleSide.setAttribute('aria-pressed', String(!off));
+    hideTip();
+    if (!off) fit();
+  };
+
   var toggle = document.getElementById('toggle');
   if (toggle) toggle.onclick = function () {
     var off = body.classList.toggle('hide-ai-notes');
     toggle.textContent = off ? '显示 AI 注' : '隐去 AI 注';
     toggle.setAttribute('aria-pressed', String(!off));
-    fit();
+    if (off && tip.classList.contains('ai')) hideTip();
+    if (!body.classList.contains('hide-side-notes')) fit();
   };
 
   var toc = document.querySelector('.toc');
-  document.addEventListener('click', function (e) { if (toc.open && (!toc.contains(e.target) || e.target.tagName === 'A')) toc.open = false; });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') toc.open = false; });
+  document.addEventListener('click', function (e) {
+    if (toc.open && (!toc.contains(e.target) || e.target.tagName === 'A')) toc.open = false;
+    if (!tip.hidden && !tip.contains(e.target) && (!tipAnchor || !tipAnchor.contains(e.target))) hideTip();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { toc.open = false; hideTip(); } });
 
   // 横条跟着读到的位置走
   var strip = document.querySelector('.strip'), links = $('a', strip), spots = links.map(function (a) { return document.getElementById(decodeURIComponent(a.hash.slice(1))); }), now = -1, busy = false;
   function follow() {
     busy = false;
+    if (!tip.hidden) { if (tipPinned) placeTip(tipAnchor); else hideTip(); }
     var lo = 0, hi = spots.length;
     while (lo < hi) { var mid = (lo + hi) >> 1; if (spots[mid].getBoundingClientRect().top <= 150) lo = mid + 1; else hi = mid; }
     if (lo - 1 === now) return;
@@ -265,7 +365,10 @@ tfoot th, tfoot td { border-bottom: 0; font-weight: 600; }
   addEventListener('scroll', function () { if (!busy) { busy = true; requestAnimationFrame(follow); } }, { passive: true });
 
   var wait;
-  addEventListener('resize', function () { clearTimeout(wait); wait = setTimeout(fit, 150); });
+  addEventListener('resize', function () {
+    clearTimeout(wait);
+    wait = setTimeout(function () { if (!body.classList.contains('hide-side-notes')) fit(); if (!tip.hidden) placeTip(tipAnchor); }, 150);
+  });
   fit();
   follow();
   if (location.hash) arrive();

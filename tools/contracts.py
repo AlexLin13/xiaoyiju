@@ -114,7 +114,7 @@ def load_config(root):
         raise SafeStop("bad_config", "config.json 的上限要填数字，max_utilization 在 0 到 1 之间")
     if not isinstance(cfg["api"], dict) or any(not num(v) or v < 0 for k, v in cfg["api"].items() if k.startswith(("usd_", "max_"))) or cfg["api"]["max_output_tokens"] < 1000:
         raise SafeStop("bad_config", "config.json 的单价与上限要填不小于 0 的数字，api.max_output_tokens 不能低于 1000")
-    if (cfg["provider"] not in ("claude-cli", "codex-cli", "https-api") or not isinstance(cfg["slots"], dict)
+    if (cfg["provider"] not in ("claude-cli", "codex-cli", "agy-cli", "https-api") or not isinstance(cfg["slots"], dict)
             or not cfg["slots"].get("heavy") or not cfg["slots"].get("fast")):
         raise SafeStop("bad_config", "config.json 的 provider 或 slots 填写有误")
     if not isinstance(cfg["step_slots"], dict) or any(type(cfg[k]) is not bool for k in ("review", "ai_notes", "guide", "allow_paid_api", "allow_unknown_limits")):

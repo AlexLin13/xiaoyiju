@@ -1,5 +1,6 @@
 """唯一的外部通道薄皮。call() 发一次无状态请求，返回 (数据, 回执)，不写任何业务文件。"""
 import base64, json, mimetypes, os, re, shutil, socket, subprocess, tempfile, time, urllib.error, urllib.request
+from datetime import datetime
 from pathlib import Path
 
 
@@ -24,7 +25,7 @@ def store_codex():
 
 
 def find_exe(cfg):
-    name = {"claude-cli": "claude", "codex-cli": "codex"}[cfg["provider"]]
+    name = {"claude-cli": "claude", "codex-cli": "codex", "agy-cli": "agy"}[cfg["provider"]]
     if cfg.get("exe"):
         if Path(cfg["exe"]).is_file():
             return cfg["exe"]
@@ -33,6 +34,9 @@ def find_exe(cfg):
     if name == "claude":
         home = Path.home() / ".local/bin" / ("claude.exe" if os.name == "nt" else "claude")
         exe = str(home) if home.is_file() else exe
+    elif name == "agy":
+        local = (Path(os.environ["LOCALAPPDATA"]) / "agy/bin/agy.exe") if os.name == "nt" and os.environ.get("LOCALAPPDATA") else (Path.home() / ".local/bin/agy")
+        exe = str(local) if local.is_file() else exe
     elif not exe:
         exe = store_codex()
     if exe and Path(exe).is_file():
@@ -43,13 +47,21 @@ def find_exe(cfg):
 def confirm_subscription(cfg):
     """命令行通道只认订阅。它们没法给单笔输出设硬上限，走了按量就守不住预算，所以发请求前先问登录状态，确认不了就不发。
     登录状态的原文含邮箱和密钥片段，不外传。"""
-    exe, claude = find_exe(cfg), cfg["provider"] == "claude-cli"
+    exe, provider = find_exe(cfg), cfg["provider"]
+    cmd = {"claude-cli": [exe, "auth", "status"], "codex-cli": [exe, "login", "status"], "agy-cli": [exe, "login", "--status"]}[provider]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as cwd:
-        r = run_cli([exe, "auth", "status"] if claude else [exe, "login", "status"], "", clean_env(cfg), cwd, 30)
-    if not claude:
+        r = run_cli(cmd, "", clean_env(cfg), cwd, 30)
+    if provider == "codex-cli":
         if r.returncode == 0 and b"Logged in using ChatGPT" in r.stdout + r.stderr:
             return
         raise DriverError("paid_api_blocked", "Codex 没有用 ChatGPT 账号登录，会按量扣钱，或者根本没有登录，已拒发")
+    if provider == "agy-cli":
+        blob = r.stdout + r.stderr
+        if r.returncode == 0 and b"Signed in as " in blob and b"(Google OAuth)" in blob:
+            return
+        if r.returncode != 0:
+            raise DriverError("not_logged_in", "Antigravity (agy) 程序还没有登录")
+        raise DriverError("paid_api_blocked", "确认不了 Antigravity (agy) 走的是 Google OAuth 订阅登录，已拒发")
     try:
         state = dict(json.loads(r.stdout))
     except (ValueError, TypeError):
@@ -63,7 +75,8 @@ def confirm_subscription(cfg):
 def clean_env(cfg):
     """会改变计费来源、服务地址或混进会话设置的变量一律不给子进程。各家密钥也互不相见。"""
     keep = "CODEX_HOME" if cfg["provider"] == "codex-cli" else ""
-    return {k: v for k, v in os.environ.items() if k.upper() == keep or not (k.upper().startswith(("CLAUDE", "ANTHROPIC", "OPENAI", "CODEX")) or k == cfg["api"]["api_key_env"])}
+    blocked = ("CLAUDE", "ANTHROPIC", "OPENAI", "CODEX", "GEMINI", "GOOGLE_API", "AGY")
+    return {k: v for k, v in os.environ.items() if k.upper() == keep or not (k.upper().startswith(blocked) or k == cfg["api"]["api_key_env"])}
 
 
 def run_cli(cmd, stdin, env, cwd, timeout):
@@ -163,6 +176,121 @@ def codex_cli(cfg, slot, prompt, images, schema, rc):
         if not out.is_file() or not out.stat().st_size:
             raise DriverError("no_output", "程序报告成功，却没有交出答卷")
         return parse(out.read_text(encoding="utf-8"))
+
+
+def iso_ts(text):
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def agy_usage(exe, env, cwd, model):
+    """通过 agy usage --json（0 推理消耗）读 5 小时与每周剩余比例，按所选模型匹配对应额度池。"""
+    try:
+        r = run_cli([exe, "usage", "--json"], "", env, cwd, 30)
+        if r.returncode:
+            return {}
+        data = json.loads(r.stdout.decode("utf-8", "replace"))
+    except (DriverError, ValueError, TypeError):
+        return {}
+    groups = (((data.get("command") or {}).get("data") or {}).get("groups") or []) if isinstance(data, dict) else []
+    groups = [g for g in groups if isinstance(g, dict) and isinstance(g.get("buckets"), list)]
+    if not groups:
+        return {}
+    low = (model or "").lower()
+    if low.startswith(("claude", "gpt")):
+        picked = [g for g in groups if "claude" in str(g.get("name", "")).lower() or "gpt" in str(g.get("name", "")).lower()]
+    elif low.startswith("gemini"):
+        picked = [g for g in groups if "gemini" in str(g.get("name", "")).lower()]
+    else:
+        picked = []
+    chosen = picked or groups
+    out = {}
+    for win, ukey, rkey in (("5h", "util_5h", "resets_at"), ("weekly", "util_7d", "resets_7d")):
+        best = None
+        for g in chosen:
+            for b in g["buckets"]:
+                if not isinstance(b, dict) or b.get("window") != win:
+                    continue
+                rem = b.get("remaining_fraction")
+                if not isinstance(rem, (int, float)) or isinstance(rem, bool) or rem != rem or not 0 <= rem <= 1:
+                    continue
+                used, reset = max(0.0, min(1.0, 1.0 - float(rem))), iso_ts(b.get("reset_time"))
+                if best is None or used > best[0] or (used == best[0] and (reset or 0) > (best[1] or 0)):
+                    best = (used, reset)
+        if best is not None:
+            out[ukey], out[rkey] = best
+    return out
+
+
+def agy_clean(exe, env, cwd, cids):
+    cids = list(dict.fromkeys(c for c in cids if isinstance(c, str) and c))
+    if not cids:
+        return
+    try:
+        run_cli([exe, "conversations", "clean", "--yes", *cids], "", env, cwd, 20)
+    except Exception:
+        pass
+
+
+def agy_cli(cfg, slot, prompt, images, schema, rc):
+    exe, env = find_exe(cfg), clean_env(cfg)
+    deny = ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as cwd:
+        base = Path(cwd)
+        ask, conf = base / "schema.json", base / "settings.json"
+        ask.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        lines = []
+        for idx, (label, path) in enumerate(images, 1):
+            kind = mimetypes.guess_type(str(path))[0] or {".webp": "image/webp"}.get(Path(path).suffix.lower())
+            if kind not in ("image/png", "image/jpeg", "image/webp"):
+                raise DriverError("bad_image", f"不认识的图片格式 {Path(path).suffix}")
+            ext = Path(path).suffix.lower() or {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[kind]
+            staged = base / f"img_{idx}{ext}"
+            shutil.copy2(path, staged)
+            lines.append(f"- {label}：{staged}")
+        perms = {"allow": ["read_file(*)"], "deny": deny} if images else {"allow": [], "deny": ["read_file(*)", *deny]}
+        conf.write_text(json.dumps({"useG1Credits": False, "agentMode": "auto", "permissions": perms}, ensure_ascii=False), encoding="utf-8")
+        prefix = ("请先用 read_file 依次查看以下附图，再严格按 JSON Schema 交件：\n" + "\n".join(lines) + "\n\n") if lines else ""
+        cmd = [exe, "--input-format", "stream-json", "--output-format", "stream-json", "--json-schema", str(ask),
+               "--settings", str(conf), "--disable-slash-commands", "--print-timeout", f"{max(1, int(cfg['timeout_s']))}s"]
+        cmd += (["--model", slot["model"]] if slot.get("model") else []) + (["--effort", slot["effort"]] if slot.get("effort") else [])
+        stdin = json.dumps({"event": "user", "message": {"content": prefix + prompt}}, ensure_ascii=False) + "\n"
+        cids = []
+        try:
+            r = run_cli(cmd, stdin, env, cwd, cfg["timeout_s"])
+            events = json_lines(r.stdout)
+            for ev in events:
+                if ev.get("conversation_id"):
+                    cids.append(ev["conversation_id"])
+                if isinstance(ev.get("result"), dict) and ev["result"].get("conversation_id"):
+                    cids.append(ev["result"]["conversation_id"])
+            init = next((e.get("init") or {} for e in events if e.get("event") == "init" and isinstance(e.get("init"), dict)), {})
+            res = next((e.get("result") or {} for e in reversed(events) if e.get("event") == "result" and isinstance(e.get("result"), dict)), {})
+            usage = res.get("usage") or {}
+            model = init.get("model") or slot.get("model") or "Antigravity 默认模型"
+            rc.update(actual_model=model, input_tokens=usage.get("input_tokens") or 0, output_tokens=usage.get("output_tokens") or 0,
+                      overage=False, paid=False, **agy_usage(exe, env, cwd, model))
+            denied = res.get("denied_actions") or []
+            if r.returncode or res.get("status") != "SUCCESS" or denied:
+                raw_err = (str(res.get("error") or "") + " " + r.stderr.decode("utf-8", "replace")).lower()
+                code = ("usage_limit" if any(w in raw_err for w in ("usage limit", "quota", "exhausted", "capacity"))
+                        else "http_429" if ("429" in raw_err or "rate limit" in raw_err or "too many" in raw_err)
+                        else "not_logged_in" if any(w in raw_err for w in ("not logged in", "unauthenticated", "sign in", "401"))
+                        else "truncated" if any(w in raw_err for w in ("max_tokens", "truncated"))
+                        else "cli_failed")
+                detail = "工具权限被拦截" if denied else f"退出码 {r.returncode}，状态 {res.get('status') or '未知'}"
+                raise DriverError(code, detail)
+            if res.get("structured_output") is not None:
+                return res["structured_output"]
+            if (res.get("response") or "").strip():
+                return parse(res["response"])
+            raise DriverError("no_output", "程序报告成功，却没有交出答卷")
+        finally:
+            agy_clean(exe, env, cwd, cids)
 
 
 def ration(cfg, text, pictures):
@@ -278,7 +406,7 @@ def call(cfg, slot_name, prompt, images, schema):
                 cfg["hold"](rc)
         elif cfg["allow_paid_api"] is not True:
             raise DriverError("paid_api_blocked", "这条通道按量扣钱，config.json 没有打开 allow_paid_api，已拒发")
-        return {"claude-cli": claude_cli, "codex-cli": codex_cli, "https-api": https_api}[cfg["provider"]](cfg, slot, prompt, images, schema, rc), rc
+        return {"claude-cli": claude_cli, "codex-cli": codex_cli, "agy-cli": agy_cli, "https-api": https_api}[cfg["provider"]](cfg, slot, prompt, images, schema, rc), rc
     except (DriverError, KeyboardInterrupt) as exc:
         exc.receipt = rc  # 中途打断的请求可能已经计费，也要入账
         raise
