@@ -10,7 +10,7 @@
 
 你不用敲命令。需要一台 Windows 电脑，和一个能在电脑上读文件、运行命令的 AI 助手，比如 Claude Code 或 Codex；只能在网页里聊天的助手做不了。
 
-1. 在 [Releases](https://github.com/AlexLin13/xiaoyiju/releases/latest) 下载 `xiaoyiju-v1.0.0.zip` 并解压，把书放进 `待办区`。
+1. 在 [Releases](https://github.com/AlexLin13/xiaoyiju/releases/latest) 下载名字以 `xiaoyiju-v` 开头的 `.zip` 文件并解压，把书放进 `待办区`。
 2. 用 AI 助手打开解压后的文件夹，就是放着“先看这里.txt”的那一层。
 3. 把下面这段话发给它：
 
