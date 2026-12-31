@@ -9,8 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import pymupdf
 from PIL import Image
 
-import contracts, drivers, inspect_book, s01_pages
+import contracts, drivers, inspect_book, s01_epub, s01_pages
 from contracts import SafeStop, note_marks, pair_notes, read_json
+from desk import Desk
 
 SAMPLES = Path(__file__).resolve().parents[2] / "样书"
 
@@ -69,7 +70,7 @@ class Case(unittest.TestCase):
         """走完整入口，返回底本。"""
         source = epub(self.root / "书.epub", files, **more)
         book, manifest = prepare(source, self.root)
-        self.desk = contracts.Desk(book, contracts.DEFAULTS)
+        self.desk = Desk(book, contracts.DEFAULTS)
         self.index = s01_pages.run(self.desk, source, manifest)
         out = read_json(book / "底本.json")
         for b in out["blocks"]:
@@ -129,7 +130,7 @@ class Extract(Case):
                     parts.append(f"<{open_[-1]}>")
                 elif open_:
                     parts.append(f"</{open_.pop() if roll < 0.95 else rng.choice(tags)}>")
-            page = s01_pages.Page(doc("".join(parts)))
+            page = s01_epub.Page(doc("".join(parts)))
             got = [w for k in range(len(page.blocks)) for w in re.findall(r"w\d+x", "".join(t or "" for t, _ in page.blocks[k]))]
             self.assertEqual(got, [f"w{n}x" for n in range(1, count + 1)])
 
@@ -277,7 +278,7 @@ class Hostile(Case):
         bomb = '<!DOCTYPE html [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;">]><html><body><p>见 &b;</p></body></html>'
         self.stop("DTD", files={"a.xhtml": bomb})
         self.stop("越界", files={"a.xhtml": doc("ok")}, extra={"../outside": "bad"})
-        with mock.patch.object(s01_pages, "TEXT_MAX", 10_000):
+        with mock.patch.object(s01_epub, "TEXT_MAX", 10_000):
             self.stop("大得不正常", files={"a.xhtml": doc("x" * 20_000)})
         self.stop("一个也没有找到", files={}, spine=["out"], items='<item id="out" href="../../../../a.xhtml" media-type="application/xhtml+xml"/>')
         self.assertEqual(len(self.take({"a.xhtml": "<html><body>" + "<div>" * 50_000 + "深"})), 1)
@@ -314,7 +315,7 @@ class Pdf(Case):
     def test_run_cuts_pages(self):
         source = self.make("s.pdf", pages=2)
         book, m = prepare(source, self.root)
-        index = s01_pages.run(contracts.Desk(book, contracts.DEFAULTS), source, m)
+        index = s01_pages.run(Desk(book, contracts.DEFAULTS), source, m)
         self.assertEqual((index["mode"], len(index["pages"]), index["pages"][0]["h"], index["pages"][0]["raw_word_count"]), ("pdf_pages", 2, 1860, 60))
         self.assertFalse((book / "02_source").exists())
 
@@ -332,7 +333,7 @@ class Shelf(Case):
         source = epub(self.root / "我的 书：上.epub".replace("：", "_"), {"a.xhtml": doc("<p>一</p>")})
         book, m = prepare(source, self.root)
         self.assertRegex(book.parent.name, r"^我的_书_上-[0-9a-f]{12}$")
-        desk = contracts.Desk(book, contracts.DEFAULTS)
+        desk = Desk(book, contracts.DEFAULTS)
         s01_pages.run(desk, source, m)
         mine, blocks = {**m, "options": {"enable_ai_notes": True, "enable_guide": False}}, book / "底本.json"
         contracts.write_json(book / "00_manifest.json", mine)
@@ -390,7 +391,7 @@ class RealBooks(Case):
     def test_misery_of_boots(self):
         source = self.sample("This Misery of Boots.epub")
         book, m = prepare(source, self.root)
-        index = s01_pages.run(contracts.Desk(book, contracts.DEFAULTS), source, m)
+        index = s01_pages.run(Desk(book, contracts.DEFAULTS), source, m)
         out = read_json(book / "底本.json")
         texts = [[b["text"] for b in out["blocks"] if b["start_page"] == p["page"] and b["text"]] for p in index["pages"]]
         base = []

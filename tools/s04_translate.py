@@ -2,10 +2,10 @@
 import json, re
 from collections import Counter
 
-from contracts import MARK, REVIEW, TRANS, BadDelivery, digest, load_trans, needs_zh, note_marks, read_json, schema_errors, write_json
-from s03_glossary import dispatch, halves, hit, hits, load, middle, pack, rows, title_of, titles, weight, wordy
+from contracts import MARK, REVIEW, TRANS, BadDelivery, digest, first_batch, load_trans, needs_zh, note_marks, read_json, schema_errors, weight, write_json
+from s03_glossary import dispatch, halves, hit, hits, load, middle, pack, rows, title_of, titles, wordy
 
-LOW, HIGH, LONG = 800, 1200, 2400  # 一批的词数下限、上限；单件超过 LONG 先断开再派
+LONG = 2400  # 单件超过 LONG 先断开再派
 RETRY = 10
 NAMES = {"heading": "标题", "body": "正文", "footnote": "原注", "caption": "图说", "front_matter": "卷首"}
 HAN = re.compile(r"[\u3400-\u9fff]")
@@ -66,27 +66,6 @@ def plan(desk, blocks, allow_gaps=False):
         out.append(rest[:n])
         rest = rest[n:]
     return out
-
-
-def first_batch(rest):
-    """从头取一批，返回块数。只看剩下的块，所以办到一半重排，后面的分法不变。"""
-    sums, head = [0], [b["kind"] == "heading" for b in rest]
-    for b in rest:
-        sums.append(sums[-1] + weight(b["text"]))
-    if sums[-1] <= HIGH + LOW // 4:
-        return len(rest)
-    # 快到末尾时匀着分，免得最后只剩几十个词单派一批
-    cap = HIGH if sums[-1] >= HIGH + LOW else sums[-1] * 0.6
-    n = next(i for i in range(1, len(rest) + 1) if i == len(rest) or sums[i + 1] > cap)
-    while n < len(rest) and (sums[n] < LOW // 2 or all(head[:n])):
-        n += 1
-    # 级别越高的标题越是自然的断处；同级取靠后的，少派几批
-    cuts = [i for i in range(1, min(n + 1, len(rest))) if sums[i] >= LOW // 2 and head[i] and not head[i - 1]]
-    if cuts:
-        return min(cuts, key=lambda i: (rest[i]["level"], -i))
-    while n < len(rest) and head[n - 1] and not all(head[:n - 1]):
-        n -= 1  # 标题不落在批尾，和它管的正文放在一起
-    return n
 
 
 def split(piece):

@@ -1,8 +1,6 @@
-"""全局契约：Schema、校验、原子落盘、账本，以及所有工序共用的派活台 Desk。"""
-import hashlib, json, os, re, sys, time
+"""全局契约：Schema、校验、原子落盘及工序共用的基础函数。"""
+import hashlib, json, math, os, re, sys
 from pathlib import Path
-
-import drivers, quota
 
 ROOT = Path(__file__).resolve().parents[1]
 STEP_DEFAULTS = {"transcribe": "vision", "audit": "fast", "glossary": "fast", "translate": "fast",
@@ -49,6 +47,10 @@ class BadDelivery(RuntimeError):
         self.batch_id, self.problems, self.data, self.oversize = batch_id, problems, data, oversize
 
 
+def bad_source(text):
+    return SafeStop("bad_source", text)
+
+
 def schema_errors(data, schema, at="$"):
     want = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}[schema["type"]]
     if not isinstance(data, want) or (want is int and isinstance(data, bool)):
@@ -74,6 +76,33 @@ def note_marks(text):
 
 def words(text):
     return re.findall(r"[^\W_]+(?:['’\-][^\W_]+)*", text)
+
+
+def weight(text):
+    """词数。不用空格分词的文字按字符折算，免得整本书被当成几个词。"""
+    return max(len(words(text)), len(text) // 8)
+
+
+def first_batch(rest):
+    """从头取一批，返回块数。只看剩下的块，所以办到一半重排，后面的分法不变。"""
+    low, high = 800, 1200  # 一批的词数下限、上限
+    sums, head = [0], [b["kind"] == "heading" for b in rest]
+    for b in rest:
+        sums.append(sums[-1] + weight(b["text"]))
+    if sums[-1] <= high + low // 4:
+        return len(rest)
+    # 快到末尾时匀着分，免得最后只剩几十个词单派一批
+    cap = high if sums[-1] >= high + low else sums[-1] * 0.6
+    n = next(i for i in range(1, len(rest) + 1) if i == len(rest) or sums[i + 1] > cap)
+    while n < len(rest) and (sums[n] < low // 2 or all(head[:n])):
+        n += 1
+    # 级别越高的标题越是自然的断处；同级取靠后的，少派几批
+    cuts = [i for i in range(1, min(n + 1, len(rest))) if sums[i] >= low // 2 and head[i] and not head[i - 1]]
+    if cuts:
+        return min(cuts, key=lambda i: (rest[i]["level"], -i))
+    while n < len(rest) and head[n - 1] and not all(head[:n - 1]):
+        n -= 1  # 标题不落在批尾，和它管的正文放在一起
+    return n
 
 
 def digest(text):
@@ -108,7 +137,6 @@ def load_config(root):
         cfg = blend(json.loads(json.dumps(DEFAULTS)), mine)
     except ValueError:
         raise SafeStop("bad_config", "config.json 不是合法 JSON") from None
-    import math
     num = lambda v: type(v) in (int, float) and math.isfinite(v)
     if not num(cfg["max_utilization"]) or not 0 < cfg["max_utilization"] <= 1:
         raise SafeStop("bad_config", "config.json 的上限要填数字，max_utilization 在 0 到 1 之间")
@@ -126,8 +154,19 @@ def load_config(root):
             if (not isinstance(slot, dict) or set(slot) - {"model", "effort"}
                     or not isinstance(slot.get("model"), str) or not isinstance(slot.get("effort", ""), str)):
                 raise SafeStop("bad_config", f"config.json 的 {group}.{name} 须填写 model，可选填 effort")
-    from safety import limits
-    return limits(cfg, None)
+    for key in BUDGET_KEYS:
+        validate_budget(key, cfg[key])
+    return cfg
+
+
+BUDGET_KEYS = ("limit", "max_total_tokens", "max_cost_usd")
+
+
+def validate_budget(key, v):
+    if v is None:
+        return
+    if type(v) not in (int, float) or not math.isfinite(v) or v < 0 or key != "max_cost_usd" and type(v) != int:
+        raise SafeStop("bad_config", f"{key} 上限无效")
 
 
 def model_slot(cfg, name):
@@ -164,6 +203,14 @@ def pair_notes(blocks):
     return paired, lost, [n["id"] for _, n in notes if n["id"] not in hit]
 
 
+def unpaired(blocks, last):
+    """注号对不上的如实列出。末窗借页看到的注号，原注归下一窗，不算缺。"""
+    page = {b["id"]: b for b in blocks}
+    _, lost, idle = pair_notes(blocks)
+    return ([{"page": page[i]["start_page"], "id": i, "msg": f"正文注号 [{m}] 没有找到对应的原注"} for i, m in lost if page[i]["end_page"] <= last]
+            + [{"page": page[i]["start_page"], "id": i, "msg": f"原注 [{page[i]['note_id']}] 没有在正文里找到注号"} for i in idle])
+
+
 def needs_zh(block):
     return block["kind"] not in ("figure", "pub_meta")
 
@@ -177,72 +224,6 @@ def load_trans(desk, blocks):
     batch = read_json(file)
     items = {it["id"]: it for it in batch["items"] if now.get(it["id"]) == it["en_sha"]}
     return items, [d for d in batch["doubts"] if d["id"] in items]
-
-
-def clock(ts):
-    return time.strftime("%m-%d %H:%M", time.localtime(ts)) if ts else "未知"
-
-
-class Desk:
-    """一本书的派活台。各工序只通过 ask() 用模型，护栏、记账、验收、重派一次都在这里。"""
-    def __init__(self, book, cfg, limit=None):
-        from safety import limits
-        from types import SimpleNamespace
-        self.book = Path(book)
-        self.cfg = limits(dict(cfg), SimpleNamespace(limit=limit))
-        self.home = self.book.parents[2] / "运行资料" if self.book.name == "办理" else self.book.parent / "运行资料"
-        self.sent = 0
-        self.ledger = self.book / "ledger.jsonl"
-        self.rows = quota.read(self.ledger) if self.ledger.exists() else []
-
-    def path(self, *parts):
-        path = Path(*parts)
-        if self.book.name == "办理":
-            if path.as_posix() == "02_source/02_blocks.json":
-                return self.book / "底本.json"
-            if path.parts[:1] == ("01_pages",) and path.suffix in (".png", ".webp"):
-                return self.book.parent / "缓存" / path.name
-        return self.book / path
-
-    def say(self, text):
-        print(text, flush=True)
-
-    def ask(self, step, batch_id, slot, prompt, schema, check=None, images=(), retry=True):
-        """派一批。check(data) 返回问题清单（空为合格）。不合格带着问题重派一次，再不合格抛 BadDelivery。
-        超时或截断不原样重派，直接抛 oversize 的 BadDelivery，由工序决定拆小。"""
-        problems, data = [], None
-        for _ in range(2 if retry else 1):
-            from safety import post
-            text = prompt if not problems else prompt + "\n\n上一次交件没有通过机器检查，请整份重交，并改正：\n- " + "\n- ".join(problems[:20])
-            code, receipt = "interrupted", {}
-            try:
-                data, receipt = post(self, step, batch_id, slot, text, list(images), schema)
-                problems = schema_errors(data, schema) or (check(data) if check else [])
-                code = "rejected" if problems else ""
-            except drivers.DriverError as exc:
-                receipt, code = exc.receipt, exc.code
-                if code in ("timeout", "truncated"):
-                    raise BadDelivery(batch_id, [exc.text], oversize=True) from exc
-                if code not in ("no_output", "bad_json"):
-                    week = (receipt.get("util_7d") or 0) >= 1
-                    back = f"，{clock(receipt.get('resets_7d' if week else 'resets_at'))} 恢复" if code == "usage_limit" else ""
-                    raise SafeStop(code, exc.text + back) from exc
-                problems, data = [exc.text], None
-            except KeyboardInterrupt as exc:
-                receipt = getattr(exc, "receipt", {})
-                raise
-            finally:
-                if receipt:
-                    self.log(step, batch_id, receipt, code)
-            if not problems:
-                return data
-        raise BadDelivery(batch_id, problems, data)
-
-    def log(self, step, batch_id, receipt, code):
-        row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "at": time.time(), "step": step, "batch_id": batch_id, **receipt, "ok": not code, "error_code": code}
-        quota.append(self.ledger, row)
-        self.rows.append(row)
-
 
 
 def utf8_console():

@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import contracts, drivers, s03_glossary, s04_translate
-from contracts import MARK, BadDelivery, Desk, SafeStop, digest, load_trans, note_marks, read_json, words, write_json
+from contracts import MARK, BadDelivery, SafeStop, digest, load_trans, note_marks, read_json, weight, words, write_json
+from desk import Desk
 
 RECEIPT = {"provider": "claude-cli", "util_5h": 0.1, "util_7d": 0.1, "resets_at": None, "resets_7d": None, "overage": False, "paid": False, "input_tokens": 1, "output_tokens": 1, "est_cost_usd": 0}
 
@@ -130,7 +131,7 @@ class Glossary(Case):
         self.assertEqual([h["id"] for h in got["headings"]], [b["id"] for b in blocks if b["kind"] == "heading"])
         self.assertGreater(model.count("glossary"), 3)
         for _, rows, _ in model.calls:
-            self.assertLessEqual(sum(s03_glossary.weight(r.get("标题", "") + r.get("摘句", "")) for r in rows), s03_glossary.PACK)
+            self.assertLessEqual(sum(weight(r.get("标题", "") + r.get("摘句", "")) for r in rows), s03_glossary.PACK)
         self.assertEqual(got, read_json(self.book / "03_glossary.json"))
         self.assertIn("某甲", model.calls[-1][2].split("材料：")[0])  # 前面定的名字，后面几份请求命中时要带上
         again = Model()

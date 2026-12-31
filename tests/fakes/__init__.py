@@ -7,6 +7,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import contracts  # noqa: E402
+from desk import Desk  # noqa: E402
 
 BOOK, KEY = "ZEBRAQUILL manuscript line", "sk-FAKEKEY-0000"  # 泄露哨兵：不得出现在任何报错与账本里
 SCHEMA = contracts.obj(n=contracts.INT)
@@ -113,7 +114,7 @@ class Case(unittest.TestCase):
         return [json.loads(s) for s in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
     def desk(self, cfg=None, limit=None):
-        desk = contracts.Desk(self.tmp / "book", cfg or self.cfg(), limit)
+        desk = Desk(self.tmp / "book", cfg or self.cfg(), limit)
         import safety
         if not (desk.home / "安全.json").exists():
             safety.initialize(desk.home, None)

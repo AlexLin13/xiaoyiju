@@ -4,7 +4,7 @@ import argparse, os, re, sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from contracts import ROOT, BadDelivery, Desk, SafeStop, NOTES_OFF, load_config, load_trans, needs_zh, read_json, utf8_console, write_json
+from contracts import ROOT, BadDelivery, SafeStop, NOTES_OFF, load_config, load_trans, needs_zh, read_json, utf8_console, write_json
 try:
     import pymupdf, PIL.Image
 except ModuleNotFoundError as exc:
@@ -12,6 +12,7 @@ except ModuleNotFoundError as exc:
         raise
     print("缺少运行依赖，请在程序区执行 python -m pip install -r requirements.txt")
     sys.exit(2)
+from desk import Desk
 import doctor, inspect_book, revise, safety, s01_pages, s02_transcribe, s03_glossary, s04_translate, s05_notes, s06_render
 
 @contextmanager

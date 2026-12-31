@@ -1,22 +1,20 @@
 """运行资料独立保存逐笔安全回执。上次中断时只认已经原子落盘的收件。"""
 import hashlib
 import json
-import math
 import time
 import uuid
 from pathlib import Path
 
 import drivers
 import quota
-from contracts import SafeStop, read_json, write_json
+from contracts import BUDGET_KEYS, SafeStop, read_json, validate_budget, write_json
 
 
 def limits(cfg, args):
-    for key, attr in (("limit", "limit"), ("max_total_tokens", "max_tokens"), ("max_cost_usd", "max_usd")):
+    for key, attr in zip(BUDGET_KEYS, ("limit", "max_tokens", "max_usd")):
         values = [v for v in (cfg.get(key), getattr(args, attr, None)) if v is not None]
         for v in values:
-            if type(v) not in (int, float) or not math.isfinite(v) or v < 0 or key != "max_cost_usd" and type(v) != int:
-                raise SafeStop("bad_config", f"{key} 上限无效")
+            validate_budget(key, v)
         cfg[key] = min(values, default=None)
     return cfg
 

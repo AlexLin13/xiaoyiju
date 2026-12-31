@@ -17,6 +17,7 @@ import run_book
 import safety
 import s02_transcribe
 from contracts import read_json, write_json
+from desk import Desk
 
 
 class Boundary(fakes.Case):
@@ -131,7 +132,7 @@ class Boundary(fakes.Case):
                 home = self.tmp / str(status)
                 safety.initialize(home, None)
                 cfg = self.cfg("https-api", allow_paid_api=True, max_total_tokens=100000, api={"base_url": url})
-                desk = contracts.Desk(self.tmp / "A", cfg)
+                desk = Desk(self.tmp / "A", cfg)
                 desk.home = home
                 with self.assertRaisesRegex(contracts.SafeStop, "挂账") as err:
                     desk.ask("t", "b", "fast", "fake", fakes.SCHEMA)
@@ -147,7 +148,7 @@ class Boundary(fakes.Case):
                 self.assertEqual(cap.exception.code, "paid_cap")
                 self.assertEqual(len(got), 1)
                 for book in ("B", "A"):
-                    desk = contracts.Desk(self.tmp / book, cfg)
+                    desk = Desk(self.tmp / book, cfg)
                     desk.home = home
                     self.assertEqual(desk.ask("t", "b", "fast", "fake", fakes.SCHEMA), {"n": 1})
                 self.assertEqual(len(got), 3)

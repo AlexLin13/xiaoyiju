@@ -5,6 +5,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes import BOOK, KEY, SCHEMA, Case, agy, agy_usage_json, auth, claude, codex, contracts, web
+from desk import Desk, clock
 import drivers, quota
 
 GOOD = {"n": 1}
@@ -221,7 +222,7 @@ class Agy(Base):
         desk_agy = self.desk(self.agy_cfg("gemini-4-hydrogen-low"))
         self.assertEqual(desk_agy.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
         self.stops(desk_agy, "guard")
-        desk_claude = contracts.Desk(self.tmp / "另一本", self.cfg("claude-cli"))
+        desk_claude = Desk(self.tmp / "另一本", self.cfg("claude-cli"))
         self.assertEqual(desk_claude.ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
 
     def test_额度读不到触发失明护栏(self):
@@ -461,7 +462,7 @@ class Caps(Base):
 
     def test_发出后断电也要入账(self):
         cfg = self.capped("http://127.0.0.1:9", 50000)
-        with mock.patch.object(drivers.urllib.request.OpenerDirector, "open", side_effect=TimeoutError), mock.patch.object(contracts.Desk, "log"), self.assertRaises(contracts.SafeStop):
+        with mock.patch.object(drivers.urllib.request.OpenerDirector, "open", side_effect=TimeoutError), mock.patch.object(Desk, "log"), self.assertRaises(contracts.SafeStop):
             self.desk(cfg).ask("t", "b", "fast", BOOK, SCHEMA)
         again = self.desk(cfg)
         row = contracts.read_json(again.home / "安全.json")["rows"][-1]
@@ -491,7 +492,7 @@ class Guard(Base):
                 self.stops(desk, "guard")
                 self.stops(self.desk(), "guard")
                 self.assertEqual((contracts.read_json(saved), len(self.calls())), (GOOD, 1))
-                with mock.patch.object(contracts.time, "time", return_value=time.time() + 10**6):
+                with mock.patch.object(time, "time", return_value=time.time() + 10**6):
                     self.assertEqual(self.desk().ask("t", "b", "fast", BOOK, SCHEMA), GOOD)
 
     def test_重派只有一次_且先过闸(self):
@@ -523,7 +524,7 @@ class Guard(Base):
         desk.ask("t", "b", "fast", BOOK, SCHEMA)
         self.stops(desk, "paid_api_blocked")
         self.stops(self.desk(), "paid_api_blocked")
-        other = contracts.Desk(self.tmp / "另一本", self.cfg(allow_paid_api=True, allow_unknown_limits=True))
+        other = Desk(self.tmp / "另一本", self.cfg(allow_paid_api=True, allow_unknown_limits=True))
         self.stops(other, "paid_api_blocked")
         self.assertEqual(len(self.calls()), 1)
         file = desk.home / "安全.json"
@@ -549,7 +550,7 @@ class Guard(Base):
     def test_别的书撞过的护栏新书也认(self):
         self.play(claude(GOOD, five=0.95), claude(GOOD))
         self.desk().ask("t", "b", "fast", BOOK, SCHEMA)
-        self.stops(contracts.Desk(self.tmp / "另一本", self.cfg()), "guard")
+        self.stops(Desk(self.tmp / "另一本", self.cfg()), "guard")
         self.assertEqual(len(self.calls()), 1)
 
     def test_交件不合格时护栏不能失明(self):
@@ -576,7 +577,7 @@ class Guard(Base):
         info = {"status": "rejected", "rateLimitType": "seven_day", "resetsAt": soon + 200000,
                 "unifiedWindows": {"five_hour": {"utilization": 0.3, "resetsAt": soon}, "seven_day": {"utilization": 1.0, "resetsAt": soon + 200000}}}
         self.play(claude(None, info=info, is_error=True, code=1, api_error="usage_limit_reached", api_error_status=429))
-        self.assertIn(contracts.clock(soon + 200000), self.stops(self.desk(), "usage_limit"))
+        self.assertIn(clock(soon + 200000), self.stops(self.desk(), "usage_limit"))
 
     def test_账本与报错不含书稿和密钥(self):
         self.play(claude({BOOK: 1}), claude(None, is_error=True, code=1, api_error_status=500, result=BOOK))

@@ -6,7 +6,7 @@ from itertools import islice
 
 from PIL import Image
 
-from contracts import AUDIT, LOOK_PAGE, MARK, WIN, BadDelivery, digest, pair_notes, read_json, schema_errors, words, write_json
+from contracts import AUDIT, LOOK_PAGE, MARK, WIN, BadDelivery, digest, read_json, schema_errors, unpaired, words, write_json
 
 LOOK_BATCH = 8
 LOOK_BYTES = 7_300_000
@@ -330,13 +330,6 @@ def crop(page_img, bbox, target):
         tmp = target.with_suffix(".tmp")
         im.convert("RGB").crop((bbox[0] * w // 1000, bbox[1] * h // 1000, -(-bbox[2] * w // 1000), -(-bbox[3] * h // 1000))).save(tmp, "WEBP", quality=82)
         tmp.replace(target)
-
-def unpaired(blocks, last):
-    """注号对不上的如实列出。末窗借页看到的注号，原注归下一窗，不算缺。"""
-    page = {b["id"]: b for b in blocks}
-    _, lost, idle = pair_notes(blocks)
-    return ([{"page": page[i]["start_page"], "id": i, "msg": f"正文注号 [{m}] 没有找到对应的原注"} for i, m in lost if page[i]["end_page"] <= last]
-            + [{"page": page[i]["start_page"], "id": i, "msg": f"原注 [{page[i]['note_id']}] 没有在正文里找到注号"} for i in idle])
 
 def run(desk, index, upto=0, *, start=1, body_windows=0, render=None):
     """先分批看图，再按固定两页窗抄录。跨窗借图也须先看。"""

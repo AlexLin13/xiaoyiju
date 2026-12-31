@@ -3,6 +3,8 @@ import base64, json, mimetypes, os, re, shutil, socket, subprocess, sys, tempfil
 from datetime import datetime
 from pathlib import Path
 
+from contracts import model_slot
+
 
 class DriverError(RuntimeError):
     """code 是稳定的错误名；text 只放可公开的说明，绝不含书稿、提示词或密钥。"""
@@ -397,7 +399,6 @@ def https_api(cfg, slot, prompt, images, schema, rc):
 
 def call(cfg, slot_name, prompt, images, schema):
     """images 是 [(标签, 路径)]。会不会扣钱、扣不扣得起，都在发出之前判定。cfg 里可带 spent（已花的）与 hold（挂账）。"""
-    from contracts import model_slot
     slot = model_slot(cfg, slot_name)
     rc = {"provider": cfg["provider"], "slot": slot_name, "requested_model": slot.get("model", ""), "actual_model": "", "input_tokens": 0, "output_tokens": 0, "est_cost_usd": 0,
           "util_5h": None, "util_7d": None, "resets_at": None, "resets_7d": None, "overage": False, "paid": False}

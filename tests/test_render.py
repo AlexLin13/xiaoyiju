@@ -9,7 +9,8 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import s05_notes, s06_render
-from contracts import DEFAULTS, NOTES_OFF, Desk, SafeStop, digest, read_json, write_json
+from contracts import DEFAULTS, NOTES_OFF, SafeStop, digest, read_json, write_json
+from desk import Desk
 
 EVIL = '</script><script>window.bad=1</script><img src=x onerror="bad()"> & "双引号" \'单引号\' {{ledger}} </style>'
 

@@ -5,6 +5,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fakes import Case, contracts
+from desk import Desk
 import doctor, drivers, quota, safety
 from quota import FOLDER, append, tells
 
@@ -34,7 +35,7 @@ def release(shelf, writer, begun, signals):
         append(Path(shelf) / FOLDER / f"{writer}.jsonl", {"at": time.time(), "clear": begun, "signals": list(signals)})
 
 
-class Imported(contracts.Desk):
+class Imported(Desk):
     """用第一代格式造旧账，再通过现行派活入口实测。"""
     def log(self, step, batch_id, receipt, code):
         super().log(step, batch_id, receipt, code)

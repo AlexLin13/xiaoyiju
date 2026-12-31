@@ -16,6 +16,8 @@ import pymupdf
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import contracts
+from desk import Desk
+from s01_epub import epub_direct
 import drivers
 import inspect_book
 import s01_pages as pages
@@ -52,7 +54,7 @@ class Replay(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(dir=WORK)
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        self.desk = contracts.Desk(self.home / "办书区/隔离/办理", contracts.DEFAULTS)
+        self.desk = Desk(self.home / "办书区/隔离/办理", contracts.DEFAULTS)
         safety.initialize(self.desk.home, None)
         self.desk.say = lambda msg: None
 
@@ -223,7 +225,7 @@ class Replay(unittest.TestCase):
         img = picture()
         source = epub(self.home / "images.epub", {"a.xhtml": doc('<p>ink</p><img src="a.png"/><p>gap</p><img src="b.png"/>'),
                                                  "a.png": img, "b.png": img})
-        pages.epub_direct(self.desk, source)
+        epub_direct(self.desk, source)
         blocks = contracts.read_json(self.desk.path("底本.json"))["blocks"]
         figures = [b["fig_webp"] for b in blocks if b["kind"] == "figure"]
         self.assertEqual((len(figures), len(set(figures))), (2, 1))

@@ -51,7 +51,7 @@ def samples():
         for path in (BASE.parent / "样书/回放").rglob("02_blocks.json"):
             for b in json.loads(path.read_bytes())["blocks"]:
                 yield b["text"]
-        from s01_pages import Book
+        from s01_epub import Book
         for file in (BASE.parent / "样书").glob("*.epub"):
             for b in Book(file).write_out()[0]:
                 yield b["text"]

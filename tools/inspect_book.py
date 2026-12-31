@@ -5,7 +5,9 @@ from pathlib import Path
 import pymupdf
 
 from contracts import SafeStop, needs_zh, read_json, words, write_json
-from s01_pages import Book, bad, survey_pdf
+from contracts import bad_source as bad
+from s01_epub import Book
+from s01_pages import survey_pdf
 
 BODY = {"epub": "EPUB 电子书，文字直接从原包提取，这一步不花额度",
         "pdf_digital": "排版软件直接生成的 PDF，自带可靠的文字层",

@@ -3,7 +3,7 @@ import json, re, unicodedata
 from collections import Counter
 from functools import lru_cache
 
-from contracts import GLOSSARY, MARK, BadDelivery, digest, needs_zh, note_marks, read_json, schema_errors, words, write_json
+from contracts import GLOSSARY, MARK, BadDelivery, digest, first_batch, needs_zh, note_marks, read_json, schema_errors, weight, words, write_json
 
 PACK = 5000
 RETRY = 4
@@ -25,11 +25,6 @@ PROMPT = """全书同级章节序号风格保持一致。你在为一本外文�
 ENDS = [("s", "ses"), ("x", "xes"), ("z", "zes"), ("ch", "ches"), ("sh", "shes"), ("o", "oes"), ("y", "ies"), ("f", "ves"), ("fe", "ves"), ("man", "men"), ("us", "i"), ("um", "a"), ("a", "ae"), ("is", "es")]
 UNSPACED = re.compile(r"[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff]")  # 泰文、日文、汉字不用空格分词
 STOP = re.compile(r"(?:(?<=[^\W_]{3})|(?<=[)\]”’\"'\d]))[.!?](?:[\"'”’)]|\[[^\]\s]{1,3}\])*\s+(?=[\"'“‘(\[]*[^\W_a-z])|[。！？][」』”’）]*")
-
-
-def weight(text):
-    """词数。不用空格分词的文字按字符折算，免得整本书被当成几个词。"""
-    return max(len(words(text)), len(text) // 8)
 
 
 def rows(items):
@@ -197,7 +192,6 @@ def run(desk, trial=False):
     source = read_json(desk.path("02_source", "02_blocks.json"))
     blocks = [b for b in source["blocks"] if needs_zh(b)]
     if trial and blocks and not source.get("pages_done"):
-        from s04_translate import first_batch
         blocks = blocks[:first_batch(blocks)]
     names = read_json(target) if target.exists() else {
         "book_title_zh": "", "author_zh": "", "headings": [], "terms": [], "covered": []}
