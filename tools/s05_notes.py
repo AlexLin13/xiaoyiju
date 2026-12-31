@@ -30,7 +30,7 @@ def chapters(rows, sizes):
     """优先按书的章节分组，长章和无标题的长书按词数继续分。"""
     group, size = [], 0
     for row in rows:
-        if group and ((row["kind"] == "heading" and row["level"] <= 2) or size >= CHUNK_WORDS):
+        if group and ((row["kind"] == "heading" and row["level"] <= 2 and any(r["kind"] != "heading" for r in group)) or size >= CHUNK_WORDS):
             yield group
             group, size = [], 0
         group.append(row)

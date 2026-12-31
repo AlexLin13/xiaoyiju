@@ -282,6 +282,19 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(len(page.has("note")), 400)
         self.assertLess(len(text), 2 << 20)
 
+    def test_chapters_keep_adjacent_headings_together(self):
+        rows = [
+            {"id": "h1", "kind": "heading", "level": 1, "zh": "第一章"},
+            {"id": "h2", "kind": "heading", "level": 2, "zh": "革命的构成"},
+            {"id": "b1", "kind": "body", "level": 0, "zh": "正文第一段"},
+            {"id": "h3", "kind": "heading", "level": 1, "zh": "第二章"},
+            {"id": "h4", "kind": "heading", "level": 2, "zh": "公开动机"},
+            {"id": "b2", "kind": "body", "level": 0, "zh": "正文第二段"},
+        ]
+        sizes = {r["id"]: 10 for r in rows}
+        groups = [[r["id"] for r in g] for g in s05_notes.chapters(rows, sizes)]
+        self.assertEqual(groups, [["h1", "h2", "b1"], ["h3", "h4", "b2"]])
+
 
 if __name__ == "__main__":
     unittest.main()
